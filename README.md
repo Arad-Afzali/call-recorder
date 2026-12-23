@@ -22,17 +22,28 @@ This is an early version. The transcription was tested on recordings, but the ap
 
 ## Install
 
-You need macOS 15 or later, a Mac with Apple Silicon, Xcode and [uv](https://docs.astral.sh/uv/).
+You need macOS 15 or later and a Mac with Apple Silicon.
+
+1. Download the `.dmg` file from the [releases page](https://github.com/Arad-Afzali/call-recorder/releases/latest), open it, and drag Call Recorder to Applications.
+2. Open the app. The first time macOS blocks it, because the app is not notarized by Apple. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You do this once for each version.
+3. Install [uv](https://docs.astral.sh/uv/), then run this in the Terminal to install Whisper:
+
+   ```sh
+   uv tool install --python 3.11 mlx-whisper
+   ```
+
+The first transcription downloads the Whisper model (about 1.6 GB). After that it works offline. If you only need English, you can skip step 3 and choose Parakeet in the settings.
+
+### Build it yourself
+
+This also needs Xcode. An app you build is not blocked by macOS.
 
 ```sh
 git clone https://github.com/Arad-Afzali/call-recorder.git
 cd call-recorder
-uv tool install --python 3.11 mlx-whisper
 ./scripts/build-macos
 ./scripts/install-macos
 ```
-
-This puts `Call Recorder.app` in `/Applications`. The first transcription downloads the Whisper model (about 1.6 GB). After that it works offline.
 
 To use the command line tool as well, link it to a folder in your `PATH`:
 

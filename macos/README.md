@@ -16,6 +16,9 @@ swift test
 certificate, or with the one in `QUILL_SIGN_IDENTITY`, so that macOS keeps the
 permissions after a new build. Without a certificate it asks for them again.
 
+`scripts/package-macos` makes the disk image for a release. The app in it is
+signed ad hoc and not notarized.
+
 **Requires:** macOS 15+ (Core Audio process taps for system audio — no
 virtual device, no kernel extension). Apple Silicon recommended for
 transcription speed.

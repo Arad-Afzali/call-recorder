@@ -30,11 +30,24 @@ xcrun actool "$repo_root/macos/AppIcon.icon" --compile "$new/Contents/Resources"
     --app-icon AppIcon --platform macosx --minimum-deployment-target 15.0 \
     --output-partial-info-plist "$work/icon.plist" >/dev/null
 
+# The app contains these libraries, and their licences ask for a copy.
+licenses="$new/Contents/Resources/Licenses"
+checkouts="$repo_root/macos/.build/checkouts"
+mkdir -p "$licenses"
+cp "$repo_root/LICENSE" "$licenses/Call Recorder.txt"
+cp "$checkouts/FluidAudio/LICENSE" "$licenses/FluidAudio.txt"
+cp "$checkouts/swift-argument-parser/LICENSE.txt" "$licenses/swift-argument-parser.txt"
+cp "$checkouts/FluidAudio/ThirdPartyLicenses/"* "$licenses/"
+chmod u+w "$licenses/"*
+
 # The widget draws the Live Activity in the menu bar.
 widget="$new/Contents/PlugIns/CallRecorderWidget.appex"
 mkdir -p "$widget/Contents/MacOS"
 cp "$repo_root/macos/.build/release/CallRecorderWidget" "$widget/Contents/MacOS/CallRecorderWidget"
 cp "$repo_root/macos/Sources/CallRecorderWidget/Info.plist" "$widget/Contents/Info.plist"
+
+# Debug entries hold the paths of the Mac that built it.
+strip -S -x "$new/Contents/MacOS/quill" "$widget/Contents/MacOS/CallRecorderWidget"
 
 # With a certificate the permissions survive a new build. Without one the app
 # is signed ad hoc, and macOS asks again after each build.

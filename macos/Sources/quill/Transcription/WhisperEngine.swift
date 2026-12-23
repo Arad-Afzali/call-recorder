@@ -54,7 +54,10 @@ struct WhisperEngine: TranscriptionEngine {
 
         let task = Process()
         task.executableURL = python
-        task.arguments = ["-I", work.appendingPathComponent("run.py").path, work.path]
+        task.arguments = [
+            "-I", work.appendingPathComponent("run.py").path, work.path,
+            String(ProcessInfo.processInfo.processIdentifier),
+        ]
         let logURL = work.appendingPathComponent("log.txt")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let log = try FileHandle(forWritingTo: logURL)
@@ -110,7 +113,16 @@ struct WhisperEngine: TranscriptionEngine {
     /// One call per region, because Whisper applies the prompt only to the
     /// first 30 seconds of a call.
     private static let script = """
-        import json, os, re, sys
+        import json, os, re, shutil, sys, threading, time
+
+        # If the app quits or crashes, stop too and take the audio copy along.
+        def follow_app(app):
+            while os.getppid() == app:
+                time.sleep(1)
+            shutil.rmtree(sys.argv[1], ignore_errors=True)
+            os._exit(1)
+
+        threading.Thread(target=follow_app, args=(int(sys.argv[2]),), daemon=True).start()
         import numpy as np
 
         # Online only the first time, to download the model.

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Make a disk image for a release: macos/.build/Call-Recorder-<version>.dmg
+# The app in it is signed ad hoc, because a personal development certificate
+# is not valid on other Macs and shows the owner's email address.
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(dirname -- "$script_dir")
+version=$(plutil -extract CFBundleShortVersionString raw "$repo_root/macos/Sources/quill/Info.plist")
+image="$repo_root/macos/.build/Call-Recorder-$version.dmg"
+
+"$script_dir/build-macos"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+QUILL_INSTALL_DIR="$work/image" QUILL_SIGN_IDENTITY=- "$script_dir/install-macos"
+ln -s /Applications "$work/image/Applications"
+hdiutil create -quiet -ov -volname "Call Recorder" -srcfolder "$work/image" -format UDZO "$image"
+printf 'created %s\n' "$image"
+shasum -a 256 "$image"
