@@ -125,8 +125,8 @@ final class SessionMetaTests: XCTestCase {
     }
 
     func testSegmentFileNaming() {
-        XCTAssertEqual(TrackKind.mic.segmentFile(index: 1), "mic.caf")
-        XCTAssertEqual(TrackKind.mic.segmentFile(index: 2), "mic-002.caf")
-        XCTAssertEqual(TrackKind.system.segmentFile(index: 3), "system-003.caf")
+        XCTAssertEqual(TrackKind.mic.segmentFile(index: 1), "mic.aac")
+        XCTAssertEqual(TrackKind.mic.segmentFile(index: 2), "mic-002.aac")
+        XCTAssertEqual(TrackKind.system.segmentFile(index: 3), "system-003.aac")
     }
 }

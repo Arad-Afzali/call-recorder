@@ -71,7 +71,7 @@ struct TranscriptView: View {
         .task(id: "\(recording.id) \(recording.transcribedAt?.timeIntervalSince1970 ?? 0)") {
             copied = false
             transcript = Transcript.read(from: recording.dir)
-            notes = SessionMeta.silences(in: recording.dir)
+            notes = SessionMeta.notes(in: recording.dir)
         }
     }
 

@@ -17,6 +17,7 @@ protocol TranscriptionEngine: Sendable {
     /// Concrete model identifier recorded as transcript.json provenance.
     var model: String { get }
     func prepare() async throws
-    func transcribe(_ audio: URL) async throws -> [TranscriptSegment]
+    /// `samples` are 16 kHz mono.
+    func transcribe(_ samples: [Float]) async throws -> [TranscriptSegment]
     func release() async
 }

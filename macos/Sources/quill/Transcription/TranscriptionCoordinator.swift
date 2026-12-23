@@ -110,25 +110,46 @@ actor TranscriptionCoordinator {
         let (inputs, captureStatus) = try SessionMeta.readInputs(from: dir)
         let engine = try await preparedEngine()
 
-        var merged: [Transcript.Segment] = []
+        // One bad file must not cost us the rest: note it and keep going.
+        var notes = SessionMeta.notes(in: dir)
+        var tracks: [(input: SessionMeta.TrackInput, samples: [Float])] = []
         for input in inputs {
-            let audio = dir.appendingPathComponent(input.file)
-            guard FileManager.default.fileExists(atPath: audio.path) else {
-                log(dir, "skipping missing segment \(input.file)")
-                continue
-            }
-            log(dir, "transcribing \(input.file) (\(engine.name))")
-            // One bad segment (empty, truncated) shouldn't cost us the rest —
-            // log it and keep going.
-            let segments: [TranscriptSegment]
             do {
-                segments = try await engine.transcribe(audio)
+                tracks.append((input, try SpeechRegions.load(dir.appendingPathComponent(input.file))))
             } catch {
                 log(dir, "skipping \(input.file): \(error)")
-                continue
+                notes.append("\(input.file) could not be read")
             }
-            merged += Transcript.shifted(segments, speaker: input.speaker, offsetMs: input.offsetMs)
         }
+        let calls = tracks.filter { $0.input.speaker == TrackKind.system.speaker }
+
+        var merged: [Transcript.Segment] = []
+        var failure: Error?
+        var done = 0
+        for (input, original) in tracks {
+            var samples = original
+            if input.speaker == TrackKind.mic.speaker, !calls.isEmpty {
+                let call = Self.timeline(calls.map { ($0.input.offsetMs, $0.samples) }, from: input.offsetMs, count: samples.count)
+                let result = EchoCanceller.clean(mic: samples, call: call)
+                samples = result.samples
+                if result.echoSeconds > 0 {
+                    log(dir, "speakers in use: removed the call's sound from \(Int(result.echoSeconds))s of \(input.file)")
+                }
+            }
+            log(dir, "transcribing \(input.file) (\(engine.name))")
+            do {
+                let segments = try await engine.transcribe(samples)
+                merged += Transcript.shifted(segments, speaker: input.speaker, offsetMs: input.offsetMs)
+                done += 1
+            } catch {
+                log(dir, "skipping \(input.file): \(error)")
+                notes.append("\(input.file) could not be transcribed")
+                failure = error
+            }
+        }
+        // Nothing worked, so this is not a finished transcript: it is tried
+        // again at next launch or by hand.
+        if done == 0, let failure { throw failure }
         merged.sort { $0.start_ms < $1.start_ms }
 
         let transcript = Transcript(
@@ -137,8 +158,21 @@ actor TranscriptionCoordinator {
             created_at: ISO8601DateFormatter().string(from: Date()),
             segments: merged
         )
-        try transcript.write(to: dir, captureStatus: captureStatus, notes: SessionMeta.silences(in: dir))
+        try transcript.write(to: dir, captureStatus: captureStatus, notes: notes)
         log(dir, "done — \(merged.count) segments")
+    }
+
+    /// The call's sound over the span of one microphone file, with silence
+    /// where nothing was captured.
+    static func timeline(_ pieces: [(offsetMs: Int, samples: [Float])], from startMs: Int, count: Int) -> [Float] {
+        var out = [Float](repeating: 0, count: count)
+        for piece in pieces {
+            let shift = (piece.offsetMs - startMs) * Int(SpeechRegions.sampleRate) / 1000
+            let from = max(0, shift)
+            let to = min(count, shift + piece.samples.count)
+            if from < to { out.replaceSubrange(from..<to, with: piece.samples[(from - shift)..<(to - shift)]) }
+        }
+        return out
     }
 
     private func preparedEngine() async throws -> TranscriptionEngine {

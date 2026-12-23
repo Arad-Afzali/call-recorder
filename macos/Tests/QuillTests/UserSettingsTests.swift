@@ -22,7 +22,6 @@ final class UserSettingsTests: XCTestCase {
         s.language = "it"
         s.words = ["Grafana", "Kubernetes"]
         s.recordingsDir = "~/Music/Calls"
-        s.echoCancellation = true
         XCTAssertEqual(UserSettings(json: try json(s.merged(into: nil))), s)
     }
 

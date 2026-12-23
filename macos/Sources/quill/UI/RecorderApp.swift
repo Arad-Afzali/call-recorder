@@ -41,12 +41,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppModel.shared.launch()
     }
 
+    func applicationWillTerminate(_ notification: Notification) { AppModel.shared.leaveMenuBar() }
+
     /// Closing the window must never end a recording.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let model = AppModel.shared
         guard model.phase == .recording else { return .terminateNow }
+        // Logging out or shutting down does not wait for an answer.
+        let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason)
+        if reason != nil {
+            model.stop()
+            return .terminateNow
+        }
         let alert = NSAlert()
         alert.messageText = "A call is being recorded"
         alert.informativeText = "If you quit, the recording stops here. The text is written the next time you open the app."

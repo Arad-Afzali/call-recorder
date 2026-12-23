@@ -8,7 +8,6 @@ struct UserSettings: Equatable, Sendable {
     var language: String?
     var words: [String] = []
     var recordingsDir = "~/Recordings"
-    var echoCancellation = false
 
     enum SaveError: Error, CustomStringConvertible {
         case brokenFile(String)
@@ -30,7 +29,6 @@ struct UserSettings: Equatable, Sendable {
         language = transcription["language"] as? String
         words = transcription["words"] as? [String] ?? words
         if let dir = json["recordings_dir"] as? String, !dir.isEmpty { recordingsDir = dir }
-        echoCancellation = json["mic_voice_processing"] as? Bool ?? echoCancellation
     }
 
     /// These settings merged into the existing file, so that keys the window
@@ -50,7 +48,6 @@ struct UserSettings: Equatable, Sendable {
         transcription["words"] = words
         json["transcription"] = transcription
         json["recordings_dir"] = recordingsDir
-        json["mic_voice_processing"] = echoCancellation
         return try JSONSerialization.data(
             withJSONObject: json, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }

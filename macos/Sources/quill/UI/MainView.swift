@@ -66,7 +66,7 @@ private struct RecorderPanel: View {
                     .accessibilityLabel("Recording time \(clock(model.elapsed))")
                 Meter(label: "Me", level: model.micLevel, silent: model.capture.silentTrack == .mic)
                 Meter(label: "Them", level: model.callLevel, silent: model.capture.silentTrack == .system)
-                if let warning {
+                if let warning = model.warning {
                     Label(warning, systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
                         .foregroundStyle(.orange)
@@ -75,15 +75,6 @@ private struct RecorderPanel: View {
             }
         }
         .padding(14)
-    }
-
-    private var warning: String? {
-        switch model.capture.display {
-        case .recovering(let kind): return "Restarting the \(kind.label)"
-        case .degraded(let kind): return "The \(kind.label) was lost"
-        case .healthy: break
-        }
-        return model.capture.silentTrack.map { "No sound from the \($0 == .mic ? "microphone" : "call")" }
     }
 }
 

@@ -46,10 +46,13 @@ enum TrackKind: String, Codable, CaseIterable, Sendable {
     /// Human-readable name for menu and notification text.
     var label: String { self == .mic ? "microphone" : "system audio" }
 
-    /// Base file name of the track's first segment ("mic.caf"); later
-    /// segments append a counter ("mic-002.caf").
+    /// Base file name of the track's first segment ("mic.aac"); later
+    /// segments append a counter ("mic-002.aac"). AAC in its plain ADTS
+    /// stream, because every packet stands alone: a file that was cut off by a
+    /// crash still plays up to there. In a CAF or M4A the packet table is
+    /// written last, and without it nothing can be read.
     func segmentFile(index: Int) -> String {
-        index <= 1 ? "\(rawValue).caf" : String(format: "%@-%03d.caf", rawValue, index)
+        index <= 1 ? "\(rawValue).aac" : String(format: "%@-%03d.aac", rawValue, index)
     }
 }
 

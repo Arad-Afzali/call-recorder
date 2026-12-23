@@ -68,8 +68,8 @@ Rules the schema encodes:
 - **Monotonic alignment.** Every offset is milliseconds on one monotonic
   session clock captured at session start. Wall-clock adjustments can never
   move segments relative to one another; `started`/`ended` are display values.
-- **Segment naming.** The first segment is `mic.caf`/`system.caf` (`.wav` on
-  Windows); recovery restarts append a counter: `mic-002.caf`, `mic-003.caf`.
+- **Segment naming.** The first segment is `mic.aac`/`system.aac` (`.wav` on
+  Windows); recovery restarts append a counter: `mic-002.aac`, `mic-003.aac`.
   A segment already on disk is never reopened, truncated, or overwritten.
 - **Final status.** `complete` (ran through stop without a detected
   interruption), `recovered` (capture resumed; the interruption and its

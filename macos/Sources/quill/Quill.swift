@@ -31,17 +31,21 @@ struct Run: ParsableCommand {
     private func runMain() {
         AppModel.folderOverride = out
 
-        // ^C from a terminal quits like the menu does, so a recording is
-        // finished properly.
-        let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-        sigint.setEventHandler {
-            MainActor.assumeIsolated {
-                AppModel.shared.stop()
-                NSApp.terminate(nil)
+        // ^C from a terminal and a plain `kill` quit like the menu does, so a
+        // recording is finished properly.
+        let signals = [SIGINT, SIGTERM].map { number in
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler {
+                MainActor.assumeIsolated {
+                    AppModel.shared.stop()
+                    NSApp.terminate(nil)
+                }
             }
+            source.resume()
+            signal(number, SIG_IGN)
+            return source
         }
-        sigint.resume()
-        signal(SIGINT, SIG_IGN)
+        defer { withExtendedLifetime(signals) {} }
 
         // AppKit would take `run --out` for files to open, and show no window.
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
@@ -105,7 +109,7 @@ struct TranscribeFile: ParsableCommand {
         }
         let engine = try TranscriptionCoordinator.configuredEngine()
         try await engine.prepare()
-        let segments = try await engine.transcribe(url)
+        let segments = try await engine.transcribe(SpeechRegions.load(url))
         await engine.release()
         let text = Transcript(
             engine: engine.name, model: engine.model,

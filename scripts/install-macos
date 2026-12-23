@@ -27,12 +27,21 @@ cp "$binary" "$new/Contents/MacOS/quill"
 cp "$repo_root/macos/Sources/quill/Info.plist" "$new/Contents/Info.plist"
 for size in 16 32 128 256 512; do
     sips -z $size $size "$repo_root/docs/icon.png" --out "$work/icon.iconset/icon_${size}x${size}.png" >/dev/null
+    double=$((size * 2))
+    sips -z $double $double "$repo_root/docs/icon.png" --out "$work/icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$work/icon.iconset" -o "$new/Contents/Resources/icon.icns"
+
+# The widget draws the Live Activity in the menu bar.
+widget="$new/Contents/PlugIns/CallRecorderWidget.appex"
+mkdir -p "$widget/Contents/MacOS"
+cp "$repo_root/macos/.build/release/CallRecorderWidget" "$widget/Contents/MacOS/CallRecorderWidget"
+cp "$repo_root/macos/Sources/CallRecorderWidget/Info.plist" "$widget/Contents/Info.plist"
 
 # With a certificate the permissions survive a new build. Without one the app
 # is signed ad hoc, and macOS asks again after each build.
 identity=${QUILL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/^ *1\)/ { print $2 }')}
+codesign --force --sign "${identity:--}" --entitlements "$repo_root/macos/Sources/CallRecorderWidget/Widget.entitlements" "$widget"
 codesign --force --sign "${identity:--}" "$new"
 
 mkdir -p "$install_dir"

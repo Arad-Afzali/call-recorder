@@ -47,10 +47,6 @@ struct SettingsView: View {
                 }
             }
             Section("Recording") {
-                Toggle(isOn: $settings.echoCancellation) {
-                    Text("I use the speakers, not headphones")
-                    Text("Removes the other side's voice from your microphone. Other sound may get a little quieter.")
-                }
                 LabeledContent("Save recordings in") {
                     HStack {
                         Text(settings.recordingsDir).lineLimit(1).truncationMode(.middle)

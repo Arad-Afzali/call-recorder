@@ -13,8 +13,11 @@ This is an early version. The transcription was tested on recordings, but the ap
 - Whisper large-v3-turbo does the transcription by default. Quill's own model, Parakeet, only knows English and is still available in the settings.
 - Whisper only gets the parts where somebody is speaking, because it tends to invent words in silence.
 - You can give it a list of names and technical terms, so it has a better chance to spell them right.
-- It is a normal app with a window, not a menu bar icon. The window has the record button, your recordings and their text. It does not start at login.
+- It is a normal app with a window, not a menu bar app. The window has the record button, your recordings and their text. It does not start at login.
 - While you record, the window shows a sound level for each side. If one side goes silent when it should not, you get a warning and a notification, and the time is written in the transcript.
+- On macOS 27.3 or later, a Live Activity in the menu bar shows the time while it records or writes the text. It goes away when the work is done.
+- If the app or the Mac stops in the middle of a call, the recording up to that point is kept. After a crash the app opens again by itself, finishes the recording and writes the text. It does not start a new recording.
+- It works with headphones or speakers, without a setting. If your microphone also heard the call through the speakers, that sound is removed before the transcription.
 - It also turns any audio file into text, for example a phone recording of a meeting.
 - The settings have their own window.
 
@@ -46,7 +49,7 @@ ln -s "/Applications/Call Recorder.app/Contents/MacOS/quill" ~/.local/bin/quill
 
 The text appears in the window, where you can copy it. It is also saved as `~/Recordings/<date-time>/transcript.md`, next to the audio.
 
-Use headphones if you can. Without them, your microphone also hears the other side, and their words may appear twice. If you have to use the speakers, turn that option on in the settings. The app records everything the Mac plays, so turn on Do Not Disturb.
+Headphones still give the best result. With speakers, the app removes the other side from your microphone track, but a word can be lost when both of you talk at the same time. The app records everything the Mac plays, so turn on Do Not Disturb.
 
 Ask the other people before you record them. In many places the law requires it.
 
@@ -64,7 +67,7 @@ This saves the text as `meeting.md` in the same folder.
 
 ## Settings
 
-Open them with **Call Recorder > Settings**: the engine, the language, your names and terms, headphones or speakers, and where recordings are saved.
+Open them with **Call Recorder > Settings**: the engine, the language, your names and terms, and where recordings are saved.
 
 They are stored in `~/.config/quill/config.json`, which you can also edit by hand:
 

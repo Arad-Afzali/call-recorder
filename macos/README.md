@@ -34,19 +34,22 @@ Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 
 | File | Contents |
 |---|---|
-| `mic.caf` | your side (default input device, AAC) |
-| `system.caf` | everything the Mac played — the other side of the call (AAC) |
-| `mic-002.caf`, `system-002.caf`, … | additional segments, present only if capture had to restart mid-session (see below) |
+| `mic.aac` | your side (default input device, AAC) |
+| `system.aac` | everything the Mac played — the other side of the call (AAC) |
+| `mic-002.aac`, `system-002.aac`, … | additional segments, present only if capture had to restart mid-session (see below) |
 | `meta.json` | start/end timestamps, duration, per-track segments/offsets, and capture status (`complete`/`recovered`/`incomplete`) |
+| `recording.json` | only while recording: what is needed to finish the session after a crash |
 | `transcript.json` | canonical transcript — engine provenance + timed, speaker-tagged segments |
 | `transcript.md` | the same transcript rendered for reading |
 | `transcribe.log` | transcription progress/errors for this session |
 
 Two tracks on purpose: speech models do better on clean single-source audio,
 and mic-vs-system is free two-party diarization — `me` vs `them` with no
-speaker-identification model. CAF on purpose: unlike m4a, it needs no
-finalization pass — if the process dies mid-meeting, everything already
-written is still readable.
+speaker-identification model. Plain AAC (ADTS) on purpose: every packet stands
+alone, so if the process dies mid-meeting, everything already written is still
+readable. In a CAF or M4A file the packet table is written at the end, and
+without it the file cannot be opened. Older sessions with `.caf` files still
+work.
 
 ## Capture recovery
 
@@ -54,7 +57,7 @@ macOS audio routes are not stable for the length of a meeting — connecting or
 disconnecting AirPods, or changing the default device, can silently stop a
 capture stream. Quill watches both tracks (a one-second watchdog over callback
 progress, plus route-change notifications) and, if a track stalls, restarts it
-on the current route into a new numbered segment (`mic-002.caf`, …). The
+on the current route into a new numbered segment (`mic-002.aac`, …). The
 already-recorded segment is never modified.
 
 What you see while recording:
@@ -71,6 +74,11 @@ What you see while recording:
 
 With any warning, the Dock icon shows `!`.
 
+On macOS 27.3 or later there is also a Live Activity in the menu bar: a red
+circle and the time while recording, an orange triangle with a warning, and a
+blue speech bubble while the text is written. It is drawn by the widget in
+`Contents/PlugIns`, so it only works in the installed app, not from `swift run`.
+
 At stop you get a notification if the session is `incomplete`, and the transcript header carries the same status. Transcription
 still runs — every segment that has audio is transcribed and merged on the
 session clock, with the gap left visible in the timestamps.
@@ -81,6 +89,23 @@ its `segments` (with session-clock start/end offsets and frame counts) and
 attempts it took). `status` tells you whether the track is `complete`,
 `recovered` (usable, with a bounded gap), or `incomplete` (audio missing at
 the tail or an unrecovered stall).
+
+## After a crash
+
+When the app opens, it looks for session folders without `meta.json`. It builds
+that file from the audio and from `recording.json`, marks the session
+`incomplete`, and transcribes it like any other. The transcript says where the
+recording was cut.
+
+While it records, a small shell process waits next to the app. If the app dies,
+it opens the app again, which saves the recording and clears the menu bar. The
+app does not start recording again by itself: if the call is still going, click
+**Start Recording**. After a power cut or a restart of the Mac, open the app
+yourself.
+
+A file or a part that cannot be transcribed is skipped and named in the
+transcript. If nothing could be transcribed, no transcript is saved and the
+session is tried again at the next launch.
 
 ## Transcription
 
@@ -95,6 +120,12 @@ The other engine is **Parakeet TDT 0.6B v2**, quill's original. It is faster,
 but only for English. It runs through
 [FluidAudio](https://github.com/FluidInference/FluidAudio), and its models
 (about 600 MB) are also downloaded on first use.
+
+Before that, the app checks if the call's sound is also in the microphone track,
+a moment later. That happens with speakers. If it is there, it is removed from
+the audio given to the engine; the files on disk are not changed. With
+headphones nothing is found and nothing is touched. `transcribe.log` says when
+it was used.
 
 Each track is transcribed separately, shifted by its start offset so both
 share one clock, and merged by timestamp. Jobs run in a serial queue — you can
@@ -124,11 +155,9 @@ does not show, such as `on_stop`:
   is detected.
 - `transcription.words`: names and terms for Whisper to spell right.
 - `mic_voice_processing` — Apple's echo cancellation on the mic (default off).
-  Set `true` when recording meetings through the speakers, so playback doesn't
-  bleed into the mic track and get transcribed twice as "me". The trade: while
-  the voice unit is live, macOS ducks other playback slightly (`.min` ducking
-  is configured, but it can't be zeroed). On headphones there's no echo to
-  cancel, so raw capture is the better default.
+  Not needed for speakers any more, because the call's sound is removed after
+  the recording. While the voice unit is live, macOS also lowers other playback
+  slightly.
 - `on_stop` — shell command spawned with the session directory as its
   argument, **after the transcript is written** (or right after recording if
   transcription is disabled). Wire it to whatever comes next: summarization,
@@ -149,9 +178,10 @@ quill doctor                 # check permissions, recordings folder, models
 - **Core Audio process tap** (`AudioHardwareCreateProcessTap`, macOS 14.2+) —
   system audio capture via a private aggregate device
 - **AVAudioEngine** — mic capture
-- **AVAudioFile** — streaming AAC encode into CAF
+- **AVAudioFile** — streaming AAC encode into ADTS files
 - **mlx-whisper** or **FluidAudio / Parakeet** — on-device transcription
 - **SwiftUI**: the main window and the Settings window
+- **ActivityKit and WidgetKit**: the Live Activity in the menu bar
 
 ## Gotchas
 

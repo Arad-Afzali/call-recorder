@@ -31,9 +31,8 @@ struct WhisperEngine: TranscriptionEngine {
 
     func release() async {}
 
-    func transcribe(_ audio: URL) async throws -> [TranscriptSegment] {
+    func transcribe(_ samples: [Float]) async throws -> [TranscriptSegment] {
         guard let python = Self.python() else { throw EngineError.notInstalled }
-        let samples = try SpeechRegions.load(audio)
         let regions = SpeechRegions.find(in: samples)
         guard !regions.isEmpty else { return [] }
 
@@ -46,6 +45,7 @@ struct WhisperEngine: TranscriptionEngine {
         let job = Job(
             model: model,
             prompt: words.isEmpty ? nil : words.joined(separator: ", ") + ".",
+            words: words,
             language: language,
             regions: regions.map { [$0.start, $0.end] }
         )
@@ -78,6 +78,7 @@ struct WhisperEngine: TranscriptionEngine {
     private struct Job: Encodable {
         let model: String
         let prompt: String?
+        let words: [String]
         let language: String?
         let regions: [[Double]]
     }
@@ -109,7 +110,7 @@ struct WhisperEngine: TranscriptionEngine {
     /// One call per region, because Whisper applies the prompt only to the
     /// first 30 seconds of a call.
     private static let script = """
-        import json, os, sys
+        import json, os, re, sys
         import numpy as np
 
         # Online only the first time, to download the model.
@@ -126,7 +127,25 @@ struct WhisperEngine: TranscriptionEngine {
         rate = 16000
         audio = np.fromfile(os.path.join(work, "audio.f32"), dtype=np.float32)
         language = job.get("language")
-        out = []
+        prompt = job.get("prompt")
+        listed = set(re.findall(r"\\w+", " ".join(job["words"]).lower()))
+
+        def run(piece, prompt):
+            return mlx_whisper.transcribe(
+                piece, path_or_hf_repo=model, initial_prompt=prompt,
+                condition_on_previous_text=False, language=language, verbose=None,
+            )["segments"]
+
+        def loops(s):
+            return s["compression_ratio"] > 2.4
+
+        def suspicious(segments):
+            # On music or noise Whisper may repeat itself, or say the list.
+            said = re.findall(r"\\w+", " ".join(s["text"] for s in segments).lower())
+            from_list = sum(w in listed for w in said)
+            return any(loops(s) for s in segments) or (from_list >= 3 and from_list > 0.3 * len(said))
+
+        out, tried, failed = [], 0, 0
         for start, end in job["regions"]:
             # Pieces of at most 28 s, cut at the quietest moment near the end.
             pieces = []
@@ -139,11 +158,21 @@ struct WhisperEngine: TranscriptionEngine {
                 a = b
             pieces.append((a, stop))
             for a, b in pieces:
-                result = mlx_whisper.transcribe(
-                    audio[a:b], path_or_hf_repo=model, initial_prompt=job.get("prompt"),
-                    condition_on_previous_text=False, language=language, verbose=None,
-                )
-                for s in result["segments"]:
+                # One bad piece must not cost the rest of the call.
+                tried += 1
+                try:
+                    segments = run(audio[a:b], prompt)
+                    if prompt and suspicious(segments):
+                        segments = run(audio[a:b], None)
+                    # In a snippet of a click or a breath it guesses "Thank you",
+                    # and its own confidence is very low.
+                    short = b - a < 3 * rate
+                    segments = [s for s in segments if not loops(s) and not (short and s["avg_logprob"] < -0.9)]
+                except Exception as error:
+                    print("piece at", a / rate, "failed:", error, file=sys.stderr)
+                    failed += 1
+                    segments = [{"start": 0, "end": (b - a) / rate, "text": "[This part could not be transcribed.]"}]
+                for s in segments:
                     text = s["text"].strip()
                     if text:
                         out.append({
@@ -151,6 +180,8 @@ struct WhisperEngine: TranscriptionEngine {
                             "end": min(b / rate, a / rate + s["end"]),
                             "text": text,
                         })
+        if tried and failed == tried:
+            sys.exit(1)
         with open(os.path.join(work, "out.json"), "w") as f:
             json.dump(out, f)
         """

@@ -68,6 +68,8 @@ final class RecordingSession {
     private let tracks: [TrackState]
     private var watchdog: Timer?
     private var live = false
+    private var journalMs = 0
+    private var journaledSegments = 0
     private var silence: SilenceAlarm
     private var lastPublished = CaptureStatus.allHealthy
 
@@ -122,10 +124,13 @@ final class RecordingSession {
                 for rollback in started {
                     _ = rollback.recorder.stop()
                 }
+                // Nothing was recorded, so recovery must not find it later.
+                try? FileManager.default.removeItem(at: dir)
                 throw error
             }
         }
         live = true
+        writeJournal()
         startWatchdog()
     }
 
@@ -179,6 +184,7 @@ final class RecordingSession {
         )
         do {
             try meta.write(to: dir)
+            RecordingJournal.remove(from: dir)
         } catch {
             FileHandle.standardError.write(Data("meta.json write failed: \(error)\n".utf8))
         }
@@ -204,7 +210,44 @@ final class RecordingSession {
             FileHandle.standardError.write(Data("no sound from \(kind.label)\n".utf8))
             onSilent?(kind)
         }
+        // At once when a file gets its start time, else every few seconds.
+        if knownSegments != journaledSegments || now - journalMs >= 5000 { writeJournal() }
         publishStatus()
+    }
+
+    /// Files whose start on the session clock is known.
+    private var knownSegments: Int {
+        tracks.reduce(0) { $0 + $1.segments.count + ($1.recorder.telemetry().firstWriteMs == nil ? 0 : 1) }
+    }
+
+    /// Save what is known so far, for recovery after a crash. Lengths are left
+    /// out: the files themselves tell them best.
+    private func writeJournal() {
+        journalMs = nowMs()
+        journaledSegments = knownSegments
+        let started = ISO8601DateFormatter().string(from: startedAt)
+        let silences = Dictionary(grouping: silence.episodes, by: \.kind).mapValues { $0.map(\.summary) }
+        let meta = SessionMeta(
+            schema_version: 2, started: started, ended: started, duration_seconds: 0, status: .incomplete,
+            tracks: tracks.map { track in
+                let kind = track.recorder.kind
+                var segments = track.segments
+                if let first = track.recorder.telemetry().firstWriteMs {
+                    segments.append(
+                        SessionMeta.Segment(
+                            file: kind.segmentFile(index: track.segmentIndex), start_offset_ms: first, end_offset_ms: first,
+                            frames_written: 0, sample_rate_hz: 0, channels: 0))
+                }
+                return SessionMeta.Track(
+                    kind: kind, speaker: kind.speaker, status: .incomplete, segments: segments,
+                    interruptions: track.machine?.interruptions ?? [],
+                    warnings: (track.machine?.warnings ?? []) + track.warnings, silences: silences[kind])
+            })
+        do {
+            try RecordingJournal(pid: getpid(), meta: meta).write(to: dir)
+        } catch {
+            FileHandle.standardError.write(Data("recording.json write failed: \(error)\n".utf8))
+        }
     }
 
     /// Loudest recent sample of a track (0...1), for the level meters.

@@ -80,11 +80,12 @@ enum SpeechRegions {
                 inputStatus.pointee = .haveData
                 return buffer
             }
-            if let error = readError ?? convertError { throw error }
+            // A damaged spot ends the file here; what came before is kept.
+            if let error = readError ?? convertError, samples.isEmpty { throw error }
             if let data = out.floatChannelData?[0] {
                 samples.append(contentsOf: UnsafeBufferPointer(start: data, count: Int(out.frameLength)))
             }
-            if status != .haveData { break }
+            if status != .haveData || readError != nil { break }
         }
         return samples
     }

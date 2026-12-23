@@ -30,6 +30,10 @@ final class AppModel {
     @ObservationIgnored private var session: RecordingSession?
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var activity: NSObjectProtocol?
+    @ObservationIgnored private let menuBar = MenuBarActivity()
+    @ObservationIgnored private var crashGuard: CrashGuard?
+    @ObservationIgnored private var transcribingSince = Date()
+    @ObservationIgnored private var menuBarTimer: Timer?
 
     /// Read each time, so a folder changed in Settings is used at once.
     var root: URL { Config.resolveRoot(cliOverride: Self.folderOverride) }
@@ -38,9 +42,25 @@ final class AppModel {
     func launch() {
         reload()
         selection = recordings.first?.id
+        menuBar.hide()
+        // Keeps the activity fresh during a long transcription.
+        let timer = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateMenuBar() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        menuBarTimer = timer
         Task { [transcription, root] in
             await transcription.setStatusHandler { status in
                 Task { @MainActor [weak self] in self?.show(status) }
+            }
+            // A recording that a crash cut short becomes a normal one first.
+            let recovered = await Task.detached { Recovery.run(in: root) }.value
+            if let newest = recovered.map(\.lastPathComponent).max() {
+                reload()
+                selection = newest
+                notifyUser(
+                    title: "A recording was saved",
+                    body: "The app stopped in the middle of a call. Everything up to then is there. If the call is still going, start a new recording.")
             }
             await transcription.resumePending(root: root)
         }
@@ -91,6 +111,9 @@ final class AppModel {
             }
             try new.start()
             session = new
+            crashGuard = CrashGuard(
+                watching: new.dir.appendingPathComponent(RecordingJournal.fileName),
+                arguments: Self.folderOverride.map { ["run", "--out", $0] } ?? [])
         } catch {
             phase = .idle
             problem = "The recording did not start: \(error)"
@@ -114,6 +137,8 @@ final class AppModel {
         guard let session else { return }
         let result = session.stop()
         self.session = nil
+        crashGuard?.stop()
+        crashGuard = nil
         ticker?.invalidate()
         ticker = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
@@ -123,6 +148,13 @@ final class AppModel {
         micLevel = 0
         callLevel = 0
         NSApp.dockTile.badgeLabel = nil
+        // The text comes next. Saying so now keeps one activity on screen
+        // instead of a new one, which macOS refuses in the background.
+        if transcribing == nil, Config.transcriptionEnabled() {
+            transcribing = result.dir.lastPathComponent
+            transcribingSince = Date()
+        }
+        updateMenuBar()
 
         if result.status == .incomplete {
             notifyUser(title: "The recording is incomplete", body: "Part of the call was not captured.")
@@ -140,7 +172,31 @@ final class AppModel {
         if seconds != elapsed { elapsed = seconds }
         let badge = capture == .allHealthy || (capture.display == .healthy && capture.silentTrack == nil) ? "REC" : "!"
         if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
+        updateMenuBar()
     }
+
+    /// What is wrong with the recording right now.
+    var warning: String? {
+        switch capture.display {
+        case .recovering(let kind): return "Restarting the \(kind.label)"
+        case .degraded(let kind): return "The \(kind.label) was lost"
+        case .healthy: break
+        }
+        return capture.silentTrack.map { "No sound from the \($0 == .mic ? "microphone" : "call")" }
+    }
+
+    private func updateMenuBar() {
+        if let session {
+            menuBar.show(.recording, since: session.startedAt, warning: warning)
+        } else if transcribing != nil {
+            menuBar.show(.transcribing, since: transcribingSince)
+        } else {
+            menuBar.hide()
+        }
+    }
+
+    /// Before the app quits.
+    func leaveMenuBar() { menuBar.hideAndWait() }
 
     /// Loudness as a share of the bar: -48 dBFS is empty, 0 dBFS is full.
     static func meter(_ level: Float) -> Double {
@@ -183,12 +239,14 @@ final class AppModel {
         case .idle:
             transcribing = nil
         case .transcribing(let name, _):
+            if transcribing != name { transcribingSince = Date() }
             transcribing = name
             failed.remove(name)
         case .failed(let name):
             transcribing = nil
             failed.insert(name)
         }
+        updateMenuBar()
         reload()
     }
 }

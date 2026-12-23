@@ -32,6 +32,8 @@ struct SessionMeta: Codable, Equatable, Sendable {
     var duration_seconds: Int
     var status: TrackStatus
     var tracks: [Track]
+    /// What the reader of the transcript should know, such as a cut.
+    var notes: [String]?
 
     /// One transcription input: a segment file, who speaks on it, and where
     /// it starts on the session clock. Both schema versions normalize to an
@@ -79,12 +81,12 @@ struct SessionMeta: Codable, Equatable, Sendable {
         return (try v1Inputs(data: data, url: url), nil)
     }
 
-    /// Notes on missing sound, for the readable transcript.
-    static func silences(in dir: URL) -> [String] {
+    /// Everything that is missing from the recording, for the transcript.
+    static func notes(in dir: URL) -> [String] {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
             let meta = try? JSONDecoder().decode(SessionMeta.self, from: data)
         else { return [] }
-        return meta.tracks.flatMap { $0.silences ?? [] }
+        return (meta.notes ?? []) + meta.tracks.flatMap { $0.silences ?? [] }
     }
 
     // MARK: -

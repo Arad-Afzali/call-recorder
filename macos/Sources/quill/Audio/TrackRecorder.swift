@@ -121,7 +121,7 @@ final class SegmentFile: @unchecked Sendable {
         return nil
     }
 
-    /// Invalidate and release the file (CAF needs no finalization pass), then
+    /// Invalidate and release the file (ADTS needs no finalization pass), then
     /// return the segment's final telemetry. After this returns, no callback
     /// can touch the file.
     func finish() -> TelemetrySnapshot {

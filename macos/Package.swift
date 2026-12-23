@@ -9,9 +9,18 @@ let package = Package(
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.7.0"),
     ],
     targets: [
+        .target(name: "CallActivity"),
+        // Drawn by macOS in its own process; install-macos packs it into the app.
+        .executableTarget(
+            name: "CallRecorderWidget",
+            dependencies: ["CallActivity"],
+            exclude: ["Info.plist", "Widget.entitlements"],
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
+        ),
         .executableTarget(
             name: "quill",
             dependencies: [
+                "CallActivity",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
