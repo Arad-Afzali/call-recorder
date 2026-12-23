@@ -7,7 +7,7 @@ struct Quill: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "quill",
         abstract: "Local meeting recorder + transcriber. Records mic and system audio as two tracks, then transcribes on-device.",
-        subcommands: [Run.self, Doctor.self, Install.self],
+        subcommands: [Run.self, TranscribeFile.self, Doctor.self, Install.self],
         defaultSubcommand: Run.self
     )
 }
@@ -75,6 +75,64 @@ struct Doctor: ParsableCommand {
     }
 }
 
+/// For recordings made elsewhere, such as a phone in a meeting room: the text
+/// goes next to the audio, without speakers. A quill session folder works too.
+struct TranscribeFile: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "transcribe",
+        abstract: "Transcribe an audio file, or a session folder again."
+    )
+
+    @Argument(help: "Audio file or session folder.", completion: .file())
+    var path: String
+
+    /// Blocks until done: an async root command would take `run` off the main
+    /// thread, which AppKit needs.
+    func run() throws {
+        let done = DispatchSemaphore(value: 0)
+        let failure = Failure()
+        Task.detached {
+            do { try await transcribe() } catch { failure.error = error }
+            done.signal()
+        }
+        done.wait()
+        if let error = failure.error { throw error }
+    }
+
+    /// Written before the semaphore is signalled, read after.
+    private final class Failure: @unchecked Sendable {
+        var error: Error?
+    }
+
+    private func transcribe() async throws {
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else {
+            throw ValidationError("no such file: \(url.path)")
+        }
+        if isFolder.boolValue {
+            try await TranscriptionCoordinator().transcribe(url)
+            print(url.appendingPathComponent("transcript.md").path)
+            return
+        }
+        let engine = try TranscriptionCoordinator.configuredEngine()
+        try await engine.prepare()
+        let segments = try await engine.transcribe(url)
+        await engine.release()
+        let text = Transcript(
+            engine: engine.name, model: engine.model,
+            created_at: ISO8601DateFormatter().string(from: Date()),
+            segments: Transcript.shifted(segments, speaker: "", offsetMs: 0)
+        ).rendered(title: url.deletingPathExtension().lastPathComponent)
+        let out = url.deletingPathExtension().appendingPathExtension("md")
+        guard !FileManager.default.fileExists(atPath: out.path) else {
+            throw ValidationError("\(out.path) already exists")
+        }
+        try Data(text.utf8).write(to: out, options: .atomic)
+        print(out.path)
+    }
+}
+
 /// Owns the menu bar, the current recording session, and the elapsed-time
 /// ticker. All state transitions happen on the main actor.
 @MainActor
@@ -128,8 +186,16 @@ final class AppController {
                 // The session fires this once per degradation episode, so the
                 // user gets one notification, not one per watchdog tick.
                 notifyUser(
-                    title: "quill — \(kind.label) capture lost",
+                    title: "Call Recorder: \(kind.label) capture lost",
                     body: "Recovery failed; the recording will be marked incomplete."
+                )
+            }
+            newSession.onSilent = { kind in
+                notifyUser(
+                    title: "Call Recorder: no sound from the \(kind == .mic ? "microphone" : "call")",
+                    body: kind == .mic
+                        ? "Check that the microphone is not muted."
+                        : "If the others are talking, stop and start the recording again."
                 )
             }
             try newSession.start()
@@ -138,7 +204,7 @@ final class AppController {
             FileHandle.standardError.write(Data("● recording → \(newSession.dir.path)\n".utf8))
         } catch {
             FileHandle.standardError.write(Data("recording start failed: \(error)\n".utf8))
-            notifyUser(title: "quill — recording failed", body: "\(error)")
+            notifyUser(title: "Call Recorder: recording failed", body: "\(error)")
             return
         }
 
@@ -174,12 +240,12 @@ final class AppController {
             break
         case .recovered:
             notifyUser(
-                title: "quill — recording recovered",
+                title: "Call Recorder: recording recovered",
                 body: "Capture was interrupted and resumed; see meta.json for the gap."
             )
         case .incomplete:
             notifyUser(
-                title: "quill — recording incomplete",
+                title: "Call Recorder: recording incomplete",
                 body: "Part of the session was not captured; see meta.json."
             )
         }
@@ -200,7 +266,8 @@ final class AppController {
         case .degraded(let kind):
             display = .degraded(track: kind.label, elapsed: elapsed)
         }
-        menuBar.update(display, signalWarning: captureStatus.signalWarning)
+        menuBar.update(display, silentTrack: captureStatus.silentTrack)
+        menuBar.updateLevels(me: session.level(.mic), them: session.level(.system))
     }
 
     private func showTranscription(_ status: TranscriptionCoordinator.Status) {

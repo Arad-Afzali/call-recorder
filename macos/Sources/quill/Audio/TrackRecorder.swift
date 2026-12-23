@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import Foundation
 
 /// Health events a recorder reports to the session. Events accelerate
@@ -115,7 +116,7 @@ final class SegmentFile: @unchecked Sendable {
             bufferEndMs: startMs + durationMs,
             frames: frames,
             durationMs: durationMs,
-            allZero: Self.isAllZero(buffer)
+            peak: Self.peak(of: buffer)
         )
         return nil
     }
@@ -143,10 +144,9 @@ final class SegmentFile: @unchecked Sendable {
         )
     }
 
-    /// Exact-zero check for the silence diagnostic. Early-exits on the first
-    /// non-zero sample, so voiced audio costs almost nothing.
-    private static func isAllZero(_ buffer: AVAudioPCMBuffer) -> Bool {
-        guard let channels = buffer.floatChannelData else { return false }
+    /// Loudest sample in the buffer; exactly 0 only for digital silence.
+    private static func peak(of buffer: AVAudioPCMBuffer) -> Float {
+        guard let channels = buffer.floatChannelData else { return 1 }
         let frames = Int(buffer.frameLength)
         // Interleaved buffers expose one pointer covering every channel.
         let planes = buffer.format.isInterleaved ? 1 : Int(buffer.format.channelCount)
@@ -154,12 +154,10 @@ final class SegmentFile: @unchecked Sendable {
             buffer.format.isInterleaved
             ? frames * Int(buffer.format.channelCount)
             : frames
+        var peak: Float = 0
         for plane in 0..<planes {
-            let data = channels[plane]
-            for i in 0..<samplesPerPlane where data[i] != 0 {
-                return false
-            }
+            peak = max(peak, vDSP.maximumMagnitude(UnsafeBufferPointer(start: channels[plane], count: samplesPerPlane)))
         }
-        return true
+        return peak
     }
 }

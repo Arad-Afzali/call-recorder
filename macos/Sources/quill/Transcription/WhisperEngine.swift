@@ -1,0 +1,153 @@
+import Foundation
+
+/// Whisper large-v3-turbo through `mlx-whisper`, a Python tool installed once
+/// with `uv tool install mlx-whisper`. It runs as a separate process, so its
+/// memory is gone as soon as a track is done.
+struct WhisperEngine: TranscriptionEngine {
+    enum EngineError: Error, CustomStringConvertible {
+        case notInstalled
+        case failed(Int32, String)
+
+        var description: String {
+            switch self {
+            case .notInstalled:
+                return "mlx-whisper not found: run `uv tool install mlx-whisper`, or set transcription.engine to parakeet"
+            case .failed(let status, let log):
+                return "whisper exited with \(status): \(log.suffix(500))"
+            }
+        }
+    }
+
+    let name = "whisper"
+    let model = "mlx-community/whisper-large-v3-turbo"
+    /// Names and terms Whisper would otherwise misspell.
+    let words: [String]
+
+    func prepare() async throws {
+        guard Self.python() != nil else { throw EngineError.notInstalled }
+    }
+
+    func release() async {}
+
+    func transcribe(_ audio: URL) async throws -> [TranscriptSegment] {
+        guard let python = Self.python() else { throw EngineError.notInstalled }
+        let samples = try SpeechRegions.load(audio)
+        let regions = SpeechRegions.find(in: samples)
+        guard !regions.isEmpty else { return [] }
+
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quill-whisper-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+
+        try samples.withUnsafeBytes { Data($0) }.write(to: work.appendingPathComponent("audio.f32"))
+        let job = Job(
+            model: model,
+            prompt: words.isEmpty ? nil : words.joined(separator: ", ") + ".",
+            regions: regions.map { [$0.start, $0.end] }
+        )
+        try JSONEncoder().encode(job).write(to: work.appendingPathComponent("job.json"))
+        try Data(Self.script.utf8).write(to: work.appendingPathComponent("run.py"))
+
+        let task = Process()
+        task.executableURL = python
+        task.arguments = ["-I", work.appendingPathComponent("run.py").path, work.path]
+        let logURL = work.appendingPathComponent("log.txt")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        let log = try FileHandle(forWritingTo: logURL)
+        task.standardOutput = log
+        task.standardError = log
+        let status: Int32 = try await withCheckedThrowingContinuation { done in
+            task.terminationHandler = { done.resume(returning: $0.terminationStatus) }
+            do { try task.run() } catch { done.resume(throwing: error) }
+        }
+        try? log.close()
+        guard status == 0 else {
+            throw EngineError.failed(status, (try? String(contentsOf: logURL, encoding: .utf8)) ?? "")
+        }
+        let output = try Data(contentsOf: work.appendingPathComponent("out.json"))
+        return try JSONDecoder().decode([Span].self, from: output)
+            .map { TranscriptSegment(start: $0.start, end: $0.end, text: $0.text) }
+    }
+
+    // MARK: -
+
+    private struct Job: Encodable {
+        let model: String
+        let prompt: String?
+        let regions: [[Double]]
+    }
+
+    private struct Span: Decodable {
+        let start: Double
+        let end: Double
+        let text: String
+    }
+
+    /// The Python that `uv tool install` or pipx set up for mlx-whisper: it
+    /// sits beside the real `mlx_whisper` command.
+    static func python() -> URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        // Launched at login, PATH holds only the system folders.
+        let folders =
+            ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+            + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        for folder in folders {
+            let command = URL(fileURLWithPath: folder).appendingPathComponent("mlx_whisper")
+            guard FileManager.default.isExecutableFile(atPath: command.path) else { continue }
+            let python = command.resolvingSymlinksInPath().deletingLastPathComponent()
+                .appendingPathComponent("python")
+            if FileManager.default.isExecutableFile(atPath: python.path) { return python }
+        }
+        return nil
+    }
+
+    /// One call per region, because Whisper applies the prompt only to the
+    /// first 30 seconds of a call.
+    private static let script = """
+        import json, os, sys
+        import numpy as np
+
+        # Online only the first time, to download the model.
+        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+        work = sys.argv[1]
+        job = json.load(open(os.path.join(work, "job.json")))
+        from huggingface_hub import snapshot_download
+        try:
+            model = snapshot_download(job["model"], local_files_only=True)
+        except Exception:
+            model = snapshot_download(job["model"])
+        import mlx_whisper
+
+        rate = 16000
+        audio = np.fromfile(os.path.join(work, "audio.f32"), dtype=np.float32)
+        language = None
+        out = []
+        for start, end in job["regions"]:
+            # Pieces of at most 28 s, cut at the quietest moment near the end.
+            pieces = []
+            a, stop = int(start * rate), int(end * rate)
+            while stop - a > 28 * rate:
+                lo, hi = a + 20 * rate, a + 28 * rate
+                frames = audio[lo:hi].reshape(-1, 1600)
+                b = lo + int(np.argmin((frames ** 2).mean(axis=1))) * 1600 + 800
+                pieces.append((a, b))
+                a = b
+            pieces.append((a, stop))
+            for a, b in pieces:
+                result = mlx_whisper.transcribe(
+                    audio[a:b], path_or_hf_repo=model, initial_prompt=job.get("prompt"),
+                    condition_on_previous_text=False, language=language, verbose=None,
+                )
+                for s in result["segments"]:
+                    text = s["text"].strip()
+                    if text:
+                        out.append({
+                            "start": a / rate + s["start"],
+                            "end": min(b / rate, a / rate + s["end"]),
+                            "text": text,
+                        })
+        with open(os.path.join(work, "out.json"), "w") as f:
+            json.dump(out, f)
+        """
+}

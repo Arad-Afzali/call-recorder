@@ -1,28 +1,20 @@
-# quill for macOS
+# Call Recorder for macOS
 
-A minimal, fully local macOS meeting recorder + transcriber. One menu-bar
-click records your mic and all system audio as two separate tracks; when you
-stop, quill transcribes both on-device and writes a speaker-tagged transcript.
-Nothing ever leaves the machine.
+How the macOS app works, its settings and its files. Installing it is
+described in the [main README](../README.md#install). The program inside the
+app is a single Swift binary called `quill`.
 
-The macOS implementation is a single Swift binary with a menu-bar tray and no
-app bundle.
-
-## Install
-
-```sh
-cd quill
-./scripts/build-macos
-sudo ./scripts/install-macos
-quill install --launch-at-login   # optional — runs in the background on login
-```
-
-For direct development inside this platform package:
+For development:
 
 ```sh
 cd macos
-swift build -c release
+swift build
+swift test
 ```
+
+`scripts/install-macos` signs the app with your first code signing
+certificate, or with the one in `QUILL_SIGN_IDENTITY`, so that macOS keeps the
+permissions after a new build. Without a certificate it asks for them again.
 
 **Requires:** macOS 15+ (Core Audio process taps for system audio — no
 virtual device, no kernel extension). Apple Silicon recommended for
@@ -30,7 +22,8 @@ transcription speed.
 
 ## How to use
 
-1. **Run it** (`quill` in a terminal, or the LaunchAgent).
+1. **Open Call Recorder.** Started as `quill` in a terminal, macOS gives the
+   permissions to the terminal instead, and the call's side can be silent.
 2. **Click the feather in the menu bar → Start recording.** First use prompts
    for microphone and System Audio Recording permissions. While recording, the
    icon turns red with a running elapsed counter, and macOS shows the purple
@@ -73,8 +66,12 @@ What you see while recording:
   being restarted (up to three attempts);
 - feather orange, `⚠ microphone capture lost · 28:14` — recovery failed; you
   get one notification, and the session will be marked incomplete;
-- `△ system audio silent` — secondary diagnostic: the system track is running
-  but delivering exact digital silence (may be legitimate — nothing playing).
+- feather orange, `⚠ no sound from the call`: the track is running, but it has
+  been completely silent for 45 seconds while you were talking. For the
+  microphone it takes 15 seconds. You get one notification, and the times are
+  written in `meta.json` and at the top of the transcript.
+
+The menu also shows a level bar for each side.
 
 At stop you get a notification if the session was anything other than
 `complete`, and the transcript header carries the same status. Transcription
@@ -90,12 +87,17 @@ the tail or an unrecovered stall).
 
 ## Transcription
 
-Built in, on-device, automatic. The default engine is **Parakeet TDT 0.6B v2**
-(English) via [FluidAudio](https://github.com/FluidInference/FluidAudio)'s
-Core ML port — roughly 20 seconds per hour of audio on Apple Silicon. Models
-(~600 MB) download once on first transcription; `quill doctor` tells you
-whether they're already cached so you're never downloading after an important
-meeting.
+On-device and automatic. The default engine is **Whisper large-v3-turbo**
+through [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper),
+which you install once with `uv tool install --python 3.11 mlx-whisper`. The
+model (about 1.6 GB) is downloaded on the first transcription. Only the parts
+where somebody speaks are given to Whisper, in pieces of at most 28 seconds,
+and each piece gets the word list from the settings.
+
+The other engine is **Parakeet TDT 0.6B v2**, quill's original. It is faster,
+but only for English. It runs through
+[FluidAudio](https://github.com/FluidInference/FluidAudio), and its models
+(about 600 MB) are also downloaded on first use.
 
 Each track is transcribed separately, shifted by its start offset so both
 share one clock, and merged by timestamp. Jobs run in a serial queue — you can
@@ -104,9 +106,6 @@ on next launch (the filesystem is the queue: a session with `meta.json` but no
 `transcript.json` is pending). Failures append to the session's
 `transcribe.log` and never block later jobs.
 
-The engine sits behind a small protocol; a Whisper engine (WhisperKit
-large-v3-turbo) is planned as the fallback / re-transcription option.
-
 ## Config
 
 Optional, at `~/.config/quill/config.json`:
@@ -114,7 +113,7 @@ Optional, at `~/.config/quill/config.json`:
 ```json
 {
   "recordings_dir": "~/Recordings",
-  "transcription": { "enabled": true, "engine": "parakeet" },
+  "transcription": { "enabled": true, "engine": "whisper", "words": ["Kubernetes"] },
   "on_stop": "my-hook"
 }
 ```
@@ -122,6 +121,8 @@ Optional, at `~/.config/quill/config.json`:
 - `recordings_dir` — where sessions land. Resolution order: `--out` flag >
   config > `~/Recordings`.
 - `transcription.enabled` — set `false` to just record.
+- `transcription.engine`: `whisper` or `parakeet`.
+- `transcription.words`: names and terms for Whisper to spell right.
 - `mic_voice_processing` — Apple's echo cancellation on the mic (default off).
   Set `true` when recording meetings through the speakers, so playback doesn't
   bleed into the mic track and get transcribed twice as "me". The trade: while
@@ -138,6 +139,7 @@ Optional, at `~/.config/quill/config.json`:
 ```sh
 quill                        # run the menu-bar daemon (^C to quit)
 quill run --out <dir>        # custom recordings root (default ~/Recordings)
+quill transcribe <path>      # an audio file, or a session folder again
 quill doctor                 # check permissions, recordings folder, models
 quill install --launch-at-login
 quill install --uninstall
@@ -150,7 +152,7 @@ quill install --uninstall
   system audio capture via a private aggregate device
 - **AVAudioEngine** — mic capture
 - **AVAudioFile** — streaming AAC encode into CAF
-- **FluidAudio / Parakeet** — on-device Core ML transcription
+- **mlx-whisper** or **FluidAudio / Parakeet** — on-device transcription
 - **NSStatusItem** — the whole UI
 
 ## Gotchas
@@ -160,7 +162,6 @@ quill install --uninstall
   per-process picker if it bothers you).
 - If recordings come out silent, check System Settings → Privacy & Security →
   Screen & System Audio Recording.
-- Parakeet v2 is English-only. Other languages will come with the Whisper
-  engine.
+- Parakeet v2 is English-only.
 - The binary embeds its Info.plist (`__TEXT,__info_plist`) so TCC can
-  attribute permissions to quill itself when running as a LaunchAgent.
+  attribute permissions to quill itself when it runs outside the app bundle.

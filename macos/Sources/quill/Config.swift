@@ -4,7 +4,7 @@ import Foundation
 ///
 ///     {
 ///       "recordings_dir": "~/Recordings",
-///       "transcription": { "enabled": true, "engine": "parakeet" },
+///       "transcription": { "enabled": true, "engine": "whisper", "words": ["Kubernetes"] },
 ///       "mic_voice_processing": true,
 ///       "on_stop": "my-hook"
 ///     }
@@ -38,10 +38,14 @@ enum Config {
         transcription()?["enabled"] as? Bool ?? true
     }
 
-    /// Configured engine name. Only "parakeet" ships today; the coordinator
-    /// warns and falls back for anything else.
+    /// Configured engine name: "whisper" (default) or "parakeet".
     static func transcriptionEngine() -> String {
-        transcription()?["engine"] as? String ?? "parakeet"
+        transcription()?["engine"] as? String ?? "whisper"
+    }
+
+    /// Names and terms given to Whisper so that it spells them right.
+    static func transcriptionWords() -> [String] {
+        transcription()?["words"] as? [String] ?? []
     }
 
     private static func transcription() -> [String: Any]? {

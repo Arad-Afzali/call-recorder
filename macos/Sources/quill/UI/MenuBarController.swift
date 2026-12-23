@@ -18,6 +18,7 @@ final class MenuBarController {
 
     private let statusItem: NSStatusItem
     private let stateLabel: NSMenuItem
+    private let levelsLabel: NSMenuItem
     private let warningLabel: NSMenuItem
     private let transcriptionLabel: NSMenuItem
     private let toggleItem: NSMenuItem
@@ -35,6 +36,11 @@ final class MenuBarController {
         stateLabel = NSMenuItem(title: "idle", action: nil, keyEquivalent: "")
         stateLabel.isEnabled = false
         menu.addItem(stateLabel)
+
+        levelsLabel = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        levelsLabel.isEnabled = false
+        levelsLabel.isHidden = true
+        menu.addItem(levelsLabel)
 
         warningLabel = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         warningLabel.isEnabled = false
@@ -65,7 +71,7 @@ final class MenuBarController {
         menu.addItem(.separator())
 
         let quit = NSMenuItem(
-            title: "Quit quill",
+            title: "Quit Call Recorder",
             action: #selector(quitClicked),
             keyEquivalent: "q"
         )
@@ -89,10 +95,9 @@ final class MenuBarController {
     /// bar shows only the feather (red while healthy, orange while capture is
     /// recovering or lost); the elapsed counter lives in the menu's state
     /// label. Call once a second while recording and on every status change.
-    /// `signalWarning` is a secondary diagnostic (exact digital silence on a
-    /// track that is still delivering callbacks) — its own line, never the
-    /// same visual state as stopped callbacks.
-    func update(_ display: Display, signalWarning: Bool = false) {
+    /// `silentTrack` is a side that delivers callbacks but no sound: its own
+    /// line, and an orange icon, since notifications are often off in a call.
+    func update(_ display: Display, silentTrack: TrackKind? = nil) {
         switch display {
         case .idle:
             stateLabel.title = "idle"
@@ -101,7 +106,7 @@ final class MenuBarController {
         case .recording(let elapsed):
             stateLabel.title = "● recording · \(elapsed)"
             toggleItem.title = "Stop recording"
-            statusItem.button?.contentTintColor = .systemRed
+            statusItem.button?.contentTintColor = silentTrack == nil ? .systemRed : .systemOrange
         case .recovering(let track, let elapsed):
             stateLabel.title = "◐ recovering \(track) · \(elapsed)"
             toggleItem.title = "Stop recording"
@@ -111,9 +116,25 @@ final class MenuBarController {
             toggleItem.title = "Stop recording"
             statusItem.button?.contentTintColor = .systemOrange
         }
-        let warn = signalWarning && display != .idle
-        warningLabel.title = warn ? "△ system audio silent" : ""
-        warningLabel.isHidden = !warn
+        let warn = display == .idle ? nil : silentTrack
+        warningLabel.title = warn.map { "⚠ no sound from the \($0 == .mic ? "microphone" : "call")" } ?? ""
+        warningLabel.isHidden = warn == nil
+        statusItem.button?.title = warn == nil ? "" : "!"
+        if display == .idle { levelsLabel.isHidden = true }
+    }
+
+    /// Show both sides' loudness, so a glance before the call proves that
+    /// each one is heard.
+    func updateLevels(me: Float, them: Float) {
+        levelsLabel.title = "me \(Self.bar(me))  them \(Self.bar(them))"
+        levelsLabel.isHidden = false
+    }
+
+    /// Eight steps of 6 dB, from -48 dBFS up.
+    static func bar(_ level: Float) -> String {
+        let steps = level > 0 ? Int(((20 * log10(level) + 48) / 6).rounded(.up)) : 0
+        let filled = min(8, max(0, steps))
+        return String(repeating: "▮", count: filled) + String(repeating: "▯", count: 8 - filled)
     }
 
     /// Show transcription progress/failure as a second status line in the

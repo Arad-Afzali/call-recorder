@@ -22,6 +22,8 @@ struct SessionMeta: Codable, Equatable, Sendable {
         var segments: [Segment]
         var interruptions: [Interruption]
         var warnings: [String]
+        /// When this side had no sound although it should have; nil if never.
+        var silences: [String]?
     }
 
     var schema_version: Int
@@ -75,6 +77,14 @@ struct SessionMeta: Codable, Equatable, Sendable {
             return (inputs, meta.status)
         }
         return (try v1Inputs(data: data, url: url), nil)
+    }
+
+    /// Notes on missing sound, for the readable transcript.
+    static func silences(in dir: URL) -> [String] {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
+            let meta = try? JSONDecoder().decode(SessionMeta.self, from: data)
+        else { return [] }
+        return meta.tracks.flatMap { $0.silences ?? [] }
     }
 
     // MARK: -

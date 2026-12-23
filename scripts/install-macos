@@ -1,17 +1,41 @@
 #!/bin/sh
+# Pack the release binary as "Call Recorder.app" and put it in /Applications.
+# macOS ties the microphone and system audio permissions to a signed app, so a
+# bare binary would lose them, or record silence when started from a terminal.
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(dirname -- "$script_dir")
-install_dir=${QUILL_INSTALL_DIR:-/usr/local/bin}
+install_dir=${QUILL_INSTALL_DIR:-/Applications}
 binary="$repo_root/macos/.build/release/quill"
+app="$install_dir/Call Recorder.app"
 
 if [ ! -x "$binary" ]; then
     printf 'release binary not found; run ./scripts/build-macos first\n' >&2
     exit 1
 fi
+if pgrep -f "$app/Contents/MacOS/quill" >/dev/null; then
+    printf 'Call Recorder is running; quit it from the menu bar first\n' >&2
+    exit 1
+fi
 
-install -d "$install_dir"
-install -m 755 "$binary" "$install_dir/quill"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+new="$work/Call Recorder.app"
+mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources" "$work/icon.iconset"
+cp "$binary" "$new/Contents/MacOS/quill"
+cp "$repo_root/macos/Sources/quill/Info.plist" "$new/Contents/Info.plist"
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$repo_root/docs/icon.png" --out "$work/icon.iconset/icon_${size}x${size}.png" >/dev/null
+done
+iconutil -c icns "$work/icon.iconset" -o "$new/Contents/Resources/icon.icns"
 
-printf 'installed quill to %s/quill\n' "$install_dir"
+# With a certificate the permissions survive a new build. Without one the app
+# is signed ad hoc, and macOS asks again after each build.
+identity=${QUILL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/^ *1\)/ { print $2 }')}
+codesign --force --sign "${identity:--}" "$new"
+
+mkdir -p "$install_dir"
+rm -rf "$app"
+ditto "$new" "$app"
+printf 'installed %s\n' "$app"

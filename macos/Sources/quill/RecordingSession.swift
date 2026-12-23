@@ -24,9 +24,10 @@ final class RecordingSession {
 
         var display: Display
         var didRecover: Bool
-        var signalWarning: Bool
+        /// The side of the call that should have sound and has none.
+        var silentTrack: TrackKind?
 
-        static let allHealthy = CaptureStatus(display: .healthy, didRecover: false, signalWarning: false)
+        static let allHealthy = CaptureStatus(display: .healthy, didRecover: false, silentTrack: nil)
     }
 
     /// What stop() hands back so the app can warn before transcription.
@@ -42,6 +43,8 @@ final class RecordingSession {
     var onStatus: ((CaptureStatus) -> Void)?
     /// Fired once per degradation episode — never once per watchdog tick.
     var onDegraded: ((TrackKind) -> Void)?
+    /// Fired once each time a side of the call goes silent.
+    var onSilent: ((TrackKind) -> Void)?
 
     /// Per-track lifecycle: the recorder, its health machine, and the
     /// segments recorded so far. Reference type so tick can mutate in place.
@@ -65,6 +68,7 @@ final class RecordingSession {
     private let tracks: [TrackState]
     private var watchdog: Timer?
     private var live = false
+    private var silence: SilenceAlarm
     private var lastPublished = CaptureStatus.allHealthy
 
     private static let folderFormat: DateFormatter = {
@@ -95,6 +99,7 @@ final class RecordingSession {
         dir = candidate
 
         self.policy = policy
+        self.silence = SilenceAlarm(policy: policy)
         // System first: its TCC prompt and tap construction are the likelier
         // startup failures, and the mic is cheaper to roll back.
         self.tracks = (recorders ?? [SystemAudioRecorder(), MicRecorder()]).map(TrackState.init)
@@ -135,6 +140,7 @@ final class RecordingSession {
         let stopMs = nowMs()
         var trackMetas: [SessionMeta.Track] = []
         var worst = TrackStatus.complete
+        let silences = Dictionary(grouping: silence.episodes, by: \.kind).mapValues { $0.map(\.summary) }
         for track in tracks {
             track.pendingRestart = nil
             track.machine?.stopped()
@@ -154,7 +160,8 @@ final class RecordingSession {
                     status: status,
                     segments: track.segments,
                     interruptions: track.machine?.interruptions ?? [],
-                    warnings: (track.machine?.warnings ?? []) + track.warnings
+                    warnings: (track.machine?.warnings ?? []) + track.warnings,
+                    silences: silences[track.recorder.kind]
                 ))
         }
         trackMetas.sort { $0.kind == .mic && $1.kind != .mic }
@@ -192,10 +199,23 @@ final class RecordingSession {
                 execute(command, on: track)
             }
         }
+        for kind in silence.tick(nowMs: now, mic: telemetry(.mic), system: telemetry(.system)) {
+            FileHandle.standardError.write(Data("no sound from \(kind.label)\n".utf8))
+            onSilent?(kind)
+        }
         publishStatus()
     }
 
+    /// Loudest recent sample of a track (0...1), for the level meters.
+    func level(_ kind: TrackKind) -> Float {
+        telemetry(kind).level
+    }
+
     // MARK: -
+
+    private func telemetry(_ kind: TrackKind) -> TelemetrySnapshot {
+        trackState(for: kind)?.recorder.telemetry() ?? TelemetrySnapshot()
+    }
 
     private func startWatchdog() {
         // Explicitly .common: the default run-loop mode stops firing while
@@ -334,7 +354,7 @@ final class RecordingSession {
         return CaptureStatus(
             display: display,
             didRecover: tracks.contains { $0.machine?.didRecover == true },
-            signalWarning: tracks.contains { $0.machine?.signalWarningActive == true }
+            silentTrack: silence.silentTrack
         )
     }
 

@@ -106,6 +106,29 @@ final class RecordingSessionTests: XCTestCase {
         )
     }
 
+    func testCallGoingSilentAlertsAndIsWrittenDown() throws {
+        let session = try makeSession()
+        var alerts: [TrackKind] = []
+        var shown: [TrackKind?] = []
+        session.onSilent = { alerts.append($0) }
+        session.onStatus = { shown.append($0.silentTrack) }
+        try session.start()
+        tick(session, at: 10_000)
+        for s in 11...70 {
+            system.current.zeroRunMs = (s - 10) * 1000
+            mic.current.lastSpeechMs = s * 1000
+            tick(session, at: s * 1000)
+        }
+        system.current.zeroRunMs = 0
+        tick(session, at: 71_000)
+        _ = session.stop()
+
+        XCTAssertEqual(alerts, [.system])
+        XCTAssertEqual(shown, [.system, nil])
+        XCTAssertEqual(SessionMeta.silences(in: session.dir), ["no sound from the call from 0:10 to 1:11"])
+        XCTAssertNil(try readMeta(session).tracks.first { $0.kind == .mic }?.silences)
+    }
+
     func testUninterruptedSessionWritesCompleteV2Metadata() throws {
         let session = try makeSession()
         try session.start()

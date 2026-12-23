@@ -77,6 +77,11 @@ struct CapturePolicy: Sendable {
     /// Exact digital silence longer than this records a diagnostic warning.
     /// Silence never triggers recovery — it may be legitimate.
     var silenceWarningMs = 15000
+    /// Exact silence on the microphone this long alerts the user.
+    var micSilenceAlarmMs = 15000
+    /// Exact silence on the call's side this long, while the user talks,
+    /// alerts the user. Longer, because the others may just be listening.
+    var callSilenceAlarmMs = 45000
 
     static let production = CapturePolicy()
 }
@@ -128,6 +133,10 @@ struct TelemetrySnapshot: Equatable, Sendable {
     var lastBufferEndMs: Int?
     var framesWritten: Int64 = 0
     var zeroRunMs: Int = 0
+    /// Loudest recent sample (0...1), falling by half every 300 ms.
+    var level: Float = 0
+    /// Last buffer loud enough to be somebody talking.
+    var lastSpeechMs: Int?
     var lastError: String?
 }
 
@@ -138,16 +147,21 @@ final class TrackTelemetry: @unchecked Sendable {
     private let lock = NSLock()
     private var state = TelemetrySnapshot()
 
-    /// Record one successfully written buffer. `allZero` feeds the silence
-    /// diagnostic; it never affects transport health.
-    func recordWrite(nowMs: Int, bufferEndMs: Int, frames: Int, durationMs: Int, allZero: Bool) {
+    /// About -34 dBFS: above room noise, below normal speech.
+    static let speechPeak: Float = 0.02
+
+    /// Record one successfully written buffer. `peak` feeds the level meter
+    /// and the silence diagnostics; it never affects transport health.
+    func recordWrite(nowMs: Int, bufferEndMs: Int, frames: Int, durationMs: Int, peak: Float) {
         lock.lock()
         defer { lock.unlock() }
         if state.firstWriteMs == nil { state.firstWriteMs = nowMs }
         state.lastWriteMs = nowMs
         state.lastBufferEndMs = max(state.lastBufferEndMs ?? 0, bufferEndMs)
         state.framesWritten += Int64(frames)
-        state.zeroRunMs = allZero ? state.zeroRunMs + durationMs : 0
+        state.zeroRunMs = peak == 0 ? state.zeroRunMs + durationMs : 0
+        state.level = max(peak, state.level * pow(0.5, Float(durationMs) / 300))
+        if peak >= Self.speechPeak { state.lastSpeechMs = nowMs }
     }
 
     /// Record a write failure. The error is surfaced as a health event by the

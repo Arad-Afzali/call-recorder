@@ -81,13 +81,13 @@ actor TranscriptionCoordinator {
             publish(.transcribing(session: dir.lastPathComponent, queued: queue.count))
             do {
                 try await transcribe(dir)
-                notifyUser(title: "quill — transcript ready", body: dir.lastPathComponent)
+                notifyUser(title: "Call Recorder: transcript ready", body: dir.lastPathComponent)
                 runHook(for: dir)
             } catch {
                 log(dir, "transcription failed: \(error)")
                 lastFailure = dir.lastPathComponent
                 notifyUser(
-                    title: "quill — transcription failed",
+                    title: "Call Recorder: transcription failed",
                     body: "\(dir.lastPathComponent) — see transcribe.log"
                 )
             }
@@ -101,7 +101,7 @@ actor TranscriptionCoordinator {
         drainIfIdle()
     }
 
-    private func transcribe(_ dir: URL) async throws {
+    func transcribe(_ dir: URL) async throws {
         // Both metadata schemas normalize to ordered (file, speaker, offset)
         // inputs — one per segment under v2, one per track under v1. Each
         // segment transcribes independently and shifts onto the session
@@ -136,23 +136,31 @@ actor TranscriptionCoordinator {
             created_at: ISO8601DateFormatter().string(from: Date()),
             segments: merged
         )
-        try transcript.write(to: dir, captureStatus: captureStatus)
+        try transcript.write(to: dir, captureStatus: captureStatus, notes: SessionMeta.silences(in: dir))
         log(dir, "done — \(merged.count) segments")
     }
 
     private func preparedEngine() async throws -> TranscriptionEngine {
         if let engine { return engine }
-        let configured = Config.transcriptionEngine()
-        if configured != "parakeet" {
-            FileHandle.standardError.write(
-                Data(
-                    "warning: unknown transcription engine \"\(configured)\" — using parakeet\n".utf8
-                ))
-        }
-        let engine = ParakeetEngine()
+        let engine = try Self.configuredEngine()
         try await engine.prepare()
         self.engine = engine
         return engine
+    }
+
+    enum EngineError: Error, CustomStringConvertible {
+        case unknown(String)
+        var description: String {
+            switch self { case .unknown(let name): return "unknown transcription engine \"\(name)\"" }
+        }
+    }
+
+    static func configuredEngine() throws -> TranscriptionEngine {
+        switch Config.transcriptionEngine() {
+        case "whisper": return WhisperEngine(words: Config.transcriptionWords())
+        case "parakeet": return ParakeetEngine()
+        case let name: throw EngineError.unknown(name)
+        }
     }
 
     /// Fires the configured on_stop shell command with the session directory
@@ -225,23 +233,25 @@ struct Transcript: Codable {
     /// `captureStatus` (v2 sessions only) is persisted in the readable header
     /// so an incomplete recording stays visibly incomplete after the
     /// transient notification disappears.
-    func write(to dir: URL, captureStatus: TrackStatus? = nil) throws {
+    func write(to dir: URL, captureStatus: TrackStatus? = nil, notes: [String] = []) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(self)
             .write(to: dir.appendingPathComponent("transcript.json"), options: .atomic)
-        try Data(rendered(title: dir.lastPathComponent, captureStatus: captureStatus).utf8)
+        try Data(rendered(title: dir.lastPathComponent, captureStatus: captureStatus, notes: notes).utf8)
             .write(to: dir.appendingPathComponent("transcript.md"), options: .atomic)
     }
 
-    func rendered(title: String, captureStatus: TrackStatus? = nil) -> String {
+    func rendered(title: String, captureStatus: TrackStatus? = nil, notes: [String] = []) -> String {
         var lines = ["# \(title)", "", "engine: \(engine) (\(model))"]
         if let captureStatus, captureStatus != .complete {
             lines.append("capture: \(captureStatus.rawValue)")
         }
+        lines += notes.map { "warning: \($0)" }
         lines.append("")
         for seg in segments {
-            lines.append("**[\(Self.clock(seg.start_ms))] \(seg.speaker):** \(seg.text)")
+            let speaker = seg.speaker.isEmpty ? "" : " \(seg.speaker):"
+            lines.append("**[\(Self.clock(seg.start_ms))]\(speaker)** \(seg.text)")
             lines.append("")
         }
         return lines.joined(separator: "\n")

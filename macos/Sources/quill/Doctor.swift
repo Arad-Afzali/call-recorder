@@ -86,6 +86,15 @@ enum DoctorReport {
                 remediation: nil
             )
         }
+        if Config.transcriptionEngine() == "whisper" {
+            return WhisperEngine.python() != nil
+                ? Check(name: "transcription", status: .ok, remediation: nil)
+                : Check(
+                    name: "transcription",
+                    status: .warn("mlx-whisper not installed"),
+                    remediation: "uv tool install mlx-whisper"
+                )
+        }
         let cache = AsrModels.defaultCacheDirectory(for: .v2)
         if AsrModels.modelsExist(at: cache, version: .v2) {
             return Check(name: "transcription", status: .ok, remediation: nil)

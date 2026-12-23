@@ -1,37 +1,83 @@
-<p align="center"><img src="docs/icon.png" width="96" alt="quill"></p>
+<p align="center"><img src="docs/icon.png" width="96" alt="Call Recorder icon"></p>
 
-# quill
+# Call Recorder
 
-A fully local meeting recorder and transcriber. Quill records your mic and the call's audio as separate tracks, transcribes them on-device, and writes a timestamped `me` / `them` transcript. Nothing leaves the machine.
+A small macOS menu bar app that records an online call and writes it down. Your microphone and the sound of the call are saved as two separate tracks, so the transcript shows who said what: `me` or `them`. The recording and the transcription both run on your Mac.
 
-## 1. Install
+It is a fork of [quill](https://github.com/humanitas-labs/quill) by Humanitas Labs, which does the difficult part: capturing the sound of the call. The command line tool is still called `quill`.
+
+This is an early version. The transcription was tested on recordings, but the app has not been used on many real calls yet, so keep a second recording of anything important.
+
+## What is different from quill
+
+- Whisper large-v3-turbo does the transcription by default. Quill's own model, Parakeet, only knows English and is still available in the settings.
+- Whisper only gets the parts where somebody is speaking, because it tends to invent words in silence.
+- You can give it a list of names and technical terms, so it has a better chance to spell them right.
+- The menu shows a sound level for each side. If one side goes silent when it should not, the icon turns orange, you get a notification, and the time is written in the transcript.
+- `quill transcribe` turns any audio file into text, for example a phone recording of a meeting.
+- It is installed as a normal app, and does not start at login.
+
+## Install
+
+You need macOS 15 or later, a Mac with Apple Silicon, Xcode and [uv](https://docs.astral.sh/uv/).
 
 ```sh
+git clone https://github.com/Arad-Afzali/call-recorder.git
+cd call-recorder
+uv tool install --python 3.11 mlx-whisper
 ./scripts/build-macos
-sudo ./scripts/install-macos
-quill install --launch-at-login   # optional
+./scripts/install-macos
 ```
 
-Requires macOS 15+. Apple Silicon is recommended for transcription speed.
+This puts `Call Recorder.app` in `/Applications`. The first transcription downloads the Whisper model (about 1.6 GB). After that it works offline.
 
-## 2. Usage
+To use the command line tool as well, link it to a folder in your `PATH`:
 
-1. Click the feather in the menu bar and choose **Start recording**. First use asks for microphone and system audio permissions.
-2. Choose **Stop recording** when the meeting ends. Transcription starts automatically.
-3. The transcript lands in `~/Recordings/<yyyy.MM.dd-HHmm>/transcript.md`, next to the audio.
+```sh
+ln -s "/Applications/Call Recorder.app/Contents/MacOS/quill" ~/.local/bin/quill
+```
 
-See the [macOS documentation](macos/README.md) for configuration, the CLI, and troubleshooting.
+## Record a call
 
-## 3. Platforms
+1. Open Call Recorder. A feather appears in the menu bar.
+2. Click it and choose **Start recording**. The first time, macOS asks for the microphone and for system audio.
+3. Check that both level bars move when each side talks.
+4. Choose **Stop recording** at the end. The transcription starts by itself, and a notification tells you when it is ready.
 
-| Platform | Status | Documentation |
-|---|---|---|
-| macOS 15+ | Working | [macOS](macos/README.md) |
-| Windows 11 | Capture probe planned | [Windows](windows/README.md) |
-| Linux | Capture probe proposed | [Linux](linux/README.md) |
+The transcript is `~/Recordings/<date-time>/transcript.md`, next to the audio.
 
-Each platform is a native, independent implementation. They share the session layout, transcript format, and test fixtures, not source code. See [docs/architecture.md](docs/architecture.md).
+Use headphones if you can. Without them, your microphone also hears the other side, and their words may appear twice. The app records everything the Mac plays, so turn on Do Not Disturb.
 
-## 4. License
+Ask the other people before you record them. In many places the law requires it.
 
-[MIT](LICENSE). Sibling of [parrot](https://github.com/humanitas-labs/parrot).
+## Transcribe a file
+
+```sh
+quill transcribe meeting.m4a
+```
+
+The text is saved as `meeting.md` in the same folder, without speaker names.
+
+## Settings
+
+The settings are optional and live in `~/.config/quill/config.json`:
+
+```json
+{
+  "recordings_dir": "~/Recordings",
+  "transcription": {
+    "engine": "whisper",
+    "words": ["Kubernetes", "Grafana"]
+  }
+}
+```
+
+The [macOS documentation](macos/README.md) has the other settings, the files of a recording and troubleshooting.
+
+## Windows and Linux
+
+The `windows` and `linux` folders come from quill and are unchanged. This fork only works on the macOS version.
+
+## License
+
+[MIT](LICENSE), the same as quill. The transcription uses [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper) and OpenAI's Whisper model, or [FluidAudio](https://github.com/FluidInference/FluidAudio) for Parakeet.
