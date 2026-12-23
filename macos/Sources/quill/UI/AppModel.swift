@@ -23,6 +23,8 @@ final class AppModel {
     private(set) var transcribing: String?
     private(set) var failed: Set<String> = []
     var selection: String?
+    /// Several files waiting for an order, shown in a sheet.
+    var batch: FileBatch?
     /// Shown in an alert until dismissed.
     var problem: String?
 
@@ -212,26 +214,63 @@ final class AppModel {
         Task { [transcription] in await transcription.enqueue(recording.dir, evenIfDisabled: true) }
     }
 
-    func add(_ file: URL) {
-        let root = root
+    /// Chosen or dropped files. One is transcribed at once; several first get
+    /// an order in a sheet.
+    func offer(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
         Task {
-            do {
-                let dir = try await Task.detached { try Recording.add(file, to: root) }.value
-                reload()
-                selection = dir.lastPathComponent
-                await transcription.enqueue(dir, evenIfDisabled: true)
-            } catch {
-                problem = "\(file.lastPathComponent) could not be read as audio."
+            let read = await Task.detached { VoiceFile.sorted(urls).map { ($0, VoiceFile($0)) } }.value
+            let files = read.compactMap(\.1)
+            let unreadable = read.filter { $0.1 == nil }.map(\.0.lastPathComponent)
+            if batch != nil {
+                batch?.files += files
+                batch?.unreadable += unreadable
+            } else if files.isEmpty {
+                problem = "\(unreadable.joined(separator: ", ")) could not be read as audio."
+            } else if urls.count == 1 {
+                add([files.map(\.url)])
+            } else {
+                batch = FileBatch(files: files, unreadable: unreadable)
             }
         }
     }
 
-    func chooseFile() {
+    /// The sheet's Transcribe button.
+    func addBatch() {
+        guard let batch else { return }
+        self.batch = nil
+        let urls = batch.files.map(\.url)
+        add(batch.joined ? [urls] : urls.map { [$0] })
+    }
+
+    /// Each group of files becomes one recording, transcribed in this order.
+    private func add(_ groups: [[URL]]) {
+        let root = root
+        Task {
+            var first: String?
+            for files in groups {
+                do {
+                    let dir = try await Task.detached { try Recording.add(files, to: root) }.value
+                    reload()
+                    if first == nil {
+                        first = dir.lastPathComponent
+                        selection = first
+                    }
+                    await transcription.enqueue(dir, evenIfDisabled: true)
+                } catch {
+                    problem = "\(files.map(\.lastPathComponent).joined(separator: ", ")) could not be added: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func chooseFiles() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
-        panel.message = "Choose a recording to transcribe"
-        panel.prompt = "Transcribe"
-        if panel.runModal() == .OK, let url = panel.url { add(url) }
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose one or more voice files"
+        panel.prompt = "Add"
+        if panel.runModal() == .OK { offer(panel.urls) }
     }
 
     private func show(_ status: TranscriptionCoordinator.Status) {

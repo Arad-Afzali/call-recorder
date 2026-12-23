@@ -86,12 +86,19 @@ struct TranscriptView: View {
         }
     }
 
-    /// The speaker's name when it changes, then the time and the words.
+    /// The file's or the speaker's name when it changes, then the time and the words.
     static func styled(_ segments: [Transcript.Segment]) -> AttributedString {
         var out = AttributedString()
         var speaker = ""
+        var file: String?
         for segment in segments {
             if !out.characters.isEmpty { out += AttributedString("\n") }
+            if let name = segment.file, name != file {
+                file = name
+                var title = AttributedString((out.characters.isEmpty ? "" : "\n") + name + "\n")
+                title.font = .headline
+                out += title
+            }
             if segment.speaker != speaker {
                 speaker = segment.speaker
                 if !out.characters.isEmpty { out += AttributedString("\n") }

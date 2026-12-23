@@ -112,6 +112,7 @@ actor TranscriptionCoordinator {
 
         // One bad file must not cost us the rest: note it and keep going.
         var notes = SessionMeta.notes(in: dir)
+        var unread: [SessionMeta.TrackInput] = []
         var tracks: [(input: SessionMeta.TrackInput, samples: [Float])] = []
         for input in inputs {
             do {
@@ -119,9 +120,13 @@ actor TranscriptionCoordinator {
             } catch {
                 log(dir, "skipping \(input.file): \(error)")
                 notes.append("\(input.file) could not be read")
+                unread.append(input)
             }
         }
         let calls = tracks.filter { $0.input.speaker == TrackKind.system.speaker }
+
+        // Several added files are parts of one text, each under its own name.
+        let parts = inputs.count > 1 && inputs.allSatisfy(\.speaker.isEmpty)
 
         var merged: [Transcript.Segment] = []
         var failure: Error?
@@ -139,18 +144,29 @@ actor TranscriptionCoordinator {
             log(dir, "transcribing \(input.file) (\(engine.name))")
             do {
                 let segments = try await engine.transcribe(samples)
-                merged += Transcript.shifted(segments, speaker: input.speaker, offsetMs: input.offsetMs)
+                merged += Transcript.shifted(
+                    segments, speaker: input.speaker, offsetMs: input.offsetMs, file: parts ? input.file : nil)
+                if parts, segments.isEmpty { merged.append(.note("No speech found in this file.", for: input)) }
                 done += 1
             } catch {
                 log(dir, "skipping \(input.file): \(error)")
                 notes.append("\(input.file) could not be transcribed")
+                if parts { merged.append(.note("This file could not be transcribed.", for: input)) }
                 failure = error
             }
         }
         // Nothing worked, so this is not a finished transcript: it is tried
         // again at next launch or by hand.
         if done == 0, let failure { throw failure }
-        merged.sort { $0.start_ms < $1.start_ms }
+        if parts {
+            // Whole files stay together, whatever times the engine gives.
+            merged += unread.map { .note("This file could not be read.", for: $0) }
+            let order = Dictionary(inputs.enumerated().map { ($1.file, $0) }, uniquingKeysWith: { a, _ in a })
+            let place = { (s: Transcript.Segment) in (s.file.flatMap { order[$0] } ?? 0, s.start_ms) }
+            merged.sort { place($0) < place($1) }
+        } else {
+            merged.sort { $0.start_ms < $1.start_ms }
+        }
 
         let transcript = Transcript(
             engine: engine.name,
@@ -239,6 +255,14 @@ struct Transcript: Codable {
         let start_ms: Int
         let end_ms: Int
         let text: String
+        /// The added file it comes from, when there are several.
+        var file: String?
+
+        static func note(_ text: String, for input: SessionMeta.TrackInput) -> Segment {
+            Segment(
+                speaker: input.speaker, start_ms: input.offsetMs, end_ms: input.offsetMs, text: "[\(text)]",
+                file: input.file)
+        }
     }
 
     let engine: String
@@ -250,14 +274,15 @@ struct Transcript: Codable {
     /// the file's start offset. Segments are never collapsed against a
     /// previous file's end — a capture gap stays visible as a timestamp gap.
     static func shifted(
-        _ segments: [TranscriptSegment], speaker: String, offsetMs: Int
+        _ segments: [TranscriptSegment], speaker: String, offsetMs: Int, file: String? = nil
     ) -> [Segment] {
         segments.map {
             Segment(
                 speaker: speaker,
                 start_ms: Int($0.start * 1000) + offsetMs,
                 end_ms: Int($0.end * 1000) + offsetMs,
-                text: $0.text
+                text: $0.text,
+                file: file
             )
         }
     }
@@ -284,7 +309,12 @@ struct Transcript: Codable {
         }
         lines += notes.map { "warning: \($0)" }
         lines.append("")
+        var file: String?
         for seg in segments {
+            if let name = seg.file, name != file {
+                file = name
+                lines += ["## \(name)", ""]
+            }
             let speaker = seg.speaker.isEmpty ? "" : " \(seg.speaker):"
             lines.append("**[\(Self.clock(seg.start_ms))]\(speaker)** \(seg.text)")
             lines.append("")
@@ -300,9 +330,13 @@ struct Transcript: Codable {
 
     /// Plain text for the clipboard.
     func plain() -> String {
-        segments.map { segment in
+        var file: String?
+        return segments.map { segment in
             let speaker = segment.speaker.isEmpty ? "" : " \(Self.name(segment.speaker)):"
-            return "[\(Self.clock(segment.start_ms))]\(speaker) \(segment.text)"
+            let line = "[\(Self.clock(segment.start_ms))]\(speaker) \(segment.text)"
+            guard let name = segment.file, name != file else { return line }
+            defer { file = name }
+            return (file == nil ? "" : "\n") + "\(name)\n\(line)"
         }
         .joined(separator: "\n")
     }

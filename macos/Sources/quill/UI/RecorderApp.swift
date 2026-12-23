@@ -16,7 +16,7 @@ struct RecorderApp: App {
                 Button(model.phase == .recording ? "Stop Recording" : "Start Recording") { model.toggle() }
                     .keyboardShortcut("r")
                     .disabled(model.phase == .starting)
-                Button("Transcribe a File…") { model.chooseFile() }
+                Button("Add Voice Files…") { model.chooseFiles() }
                     .keyboardShortcut("o")
                 Divider()
                 Button("Show Recordings in Finder") {

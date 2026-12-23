@@ -17,18 +17,17 @@ struct MainView: View {
             } else {
                 ContentUnavailableView(
                     "No Recording Selected", systemImage: "waveform",
-                    description: Text("Start a recording, or drop an audio file here to transcribe it."))
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button("Transcribe a File", systemImage: "square.and.arrow.down") { model.chooseFile() }
-                    .help("Transcribe an audio file, for example from your phone")
+                    description: Text("Start a recording, or drop voice files here to transcribe them."))
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            urls.forEach(model.add)
+            model.offer(urls)
             return !urls.isEmpty
+        }
+        .sheet(item: $model.batch) { batch in
+            AddFilesView(
+                model: model,
+                batch: Binding(get: { model.batch ?? batch }, set: { if model.batch != nil { model.batch = $0 } }))
         }
         .alert(
             "Something went wrong",
@@ -58,6 +57,13 @@ private struct RecorderPanel: View {
             .tint(.red)
             .controlSize(.large)
             .disabled(model.phase == .starting)
+
+            Button(action: model.chooseFiles) {
+                Label("Add Voice Files…", systemImage: "waveform.badge.plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.large)
+            .help("Transcribe audio files, for example from your phone")
 
             if model.phase == .recording {
                 Text(clock(model.elapsed))
@@ -134,6 +140,7 @@ private struct RecordingList: View {
         if model.transcribing == recording.id { return "Transcribing…" }
         if model.failed.contains(recording.id) { return "Transcription failed" }
         var parts = [clock(recording.seconds)]
+        if recording.importedCount > 1 { parts.insert("\(recording.importedCount) files", at: 0) }
         if recording.importedName != nil {
             parts.append(recording.started.formatted(date: .abbreviated, time: .omitted))
         }
@@ -145,7 +152,10 @@ private struct RecordingList: View {
 
 extension Recording {
     var title: String {
-        importedName ?? started.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        guard let importedName else {
+            return started.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        }
+        return importedCount > 1 ? "\(importedName) + \(importedCount - 1) more" : importedName
     }
 }
 

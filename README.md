@@ -17,7 +17,7 @@ This is an early version. The transcription was tested on recordings, but the ap
 - While you record, the window shows a sound level for each side. If one side goes silent when it should not, you get a warning and a notification, and the time is written in the transcript.
 - On macOS 27.3 or later, a Live Activity in the menu bar shows the time while it records or writes the text.
 - If the app or the Mac stops in the middle of a call, the recording up to that point is kept. After a crash the app opens again by itself, finishes the recording and writes the text. It does not start a new recording.
-- It also turns any audio file into text, for example a phone recording of a meeting.
+- It also turns voice files into text, for example a phone recording of a meeting. You can add several at once, put them in order and get one text.
 - It does not start at login, and it has no account and no cloud.
 
 ## Install
@@ -63,9 +63,13 @@ Headphones still give the best result. With speakers, the app removes the other 
 
 Ask the other people before you record them. In many places the law requires it.
 
-## Transcribe a file
+## Transcribe voice files
 
-Drop the audio file on the window, or choose **File > Transcribe a File**. The app keeps a copy with your other recordings. The text has no speaker names.
+Click **Add Voice Files**, or drop the files on the window. It reads the usual formats, such as M4A, MP3 and WAV, and the Opus files of WhatsApp.
+
+If you add two or more, you can drag them into the right order first. Then choose one text for all of them, with the name of each file above its part, or a separate text for each file.
+
+The app keeps a copy of the files with your other recordings. The text has no speaker names.
 
 From the terminal:
 

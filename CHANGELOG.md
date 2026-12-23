@@ -2,6 +2,11 @@
 
 Versions up to 0.1.3 are quill's. From 0.2.0 on they are Call Recorder's.
 
+## Unreleased
+
+- Add several voice files at once, put them in order, and get one text or a
+  separate text for each.
+
 ## 0.3.0 - 2026-12-23
 
 First release as a disk image.
