@@ -2,24 +2,23 @@
 
 # Call Recorder
 
-A small macOS app that records an online call and writes it down. Your microphone and the sound of the call are saved as two separate tracks, so the transcript shows who said what: `me` or `them`. The recording and the transcription both run on your Mac.
+A small Mac app that records your online calls and writes them down. It saves your microphone and the sound of the call as two separate tracks, so the text shows who said what: `me` or `them`. The recording and the transcription both run on your Mac.
 
-It is a fork of [quill](https://github.com/humanitas-labs/quill) by Humanitas Labs, which does the difficult part: capturing the sound of the call. The command line tool is still called `quill`.
+<p align="center"><img src="docs/screenshot.png" width="760" alt="The Call Recorder window, with a list of recordings and the text of a made-up call"></p>
 
-This is an early version. The transcription was tested on recordings, but the app has not been used on many real calls yet, so keep a second recording of anything important.
+This is an early version. The transcription was tested on recordings, but the app has not been used on real calls yet, so keep a second recording of anything important.
 
-## What is different from quill
+## Features
 
-- Whisper large-v3-turbo does the transcription by default. Quill's own model, Parakeet, only knows English and is still available in the settings.
-- Whisper only gets the parts where somebody is speaking, because it tends to invent words in silence.
+- It is not tied to one call app or website, because it records the sound of the Mac. No bot joins the call.
+- Whisper large-v3-turbo writes the text, in many languages. It only gets the parts where somebody is speaking, because it tends to invent words in silence.
 - You can give it a list of names and technical terms, so it has a better chance to spell them right.
-- It is a normal app with a window, not a menu bar app. The window has the record button, your recordings and their text. It does not start at login.
-- While you record, the window shows a sound level for each side. If one side goes silent when it should not, you get a warning and a notification, and the time is written in the transcript.
-- On macOS 27.3 or later, a Live Activity in the menu bar shows the time while it records or writes the text. It goes away when the work is done.
-- If the app or the Mac stops in the middle of a call, the recording up to that point is kept. After a crash the app opens again by itself, finishes the recording and writes the text. It does not start a new recording.
 - It works with headphones or speakers, without a setting. If your microphone also heard the call through the speakers, that sound is removed before the transcription.
+- While you record, the window shows a sound level for each side. If one side goes silent when it should not, you get a warning and a notification, and the time is written in the transcript.
+- On macOS 27.3 or later, a Live Activity in the menu bar shows the time while it records or writes the text.
+- If the app or the Mac stops in the middle of a call, the recording up to that point is kept. After a crash the app opens again by itself, finishes the recording and writes the text. It does not start a new recording.
 - It also turns any audio file into text, for example a phone recording of a meeting.
-- The settings have their own window.
+- It does not start at login, and it has no account and no cloud.
 
 ## Install
 
@@ -84,10 +83,14 @@ They are stored in `~/.config/quill/config.json`, which you can also edit by han
 
 The [macOS documentation](macos/README.md) has the other keys, the files of a recording and troubleshooting.
 
-## Windows and Linux
+## Credits
 
-The `windows` and `linux` folders come from quill and are unchanged. This fork only works on the macOS version.
+Call Recorder is based on [quill](https://github.com/humanitas-labs/quill) by Humanitas Labs. Quill does the difficult part, capturing the sound of the call, and the command line tool still has its name. The app window, Whisper, the removal of the speaker sound, the warnings and the crash recovery were added here.
+
+The transcription uses [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper) and OpenAI's Whisper model, or [FluidAudio](https://github.com/FluidInference/FluidAudio) with Parakeet, which is faster but only knows English.
+
+The `windows` and `linux` folders come from quill and are unchanged. Call Recorder itself is only for the Mac.
 
 ## License
 
-[MIT](LICENSE), the same as quill. The transcription uses [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper) and OpenAI's Whisper model, or [FluidAudio](https://github.com/FluidInference/FluidAudio) for Parakeet.
+[MIT](LICENSE)
