@@ -71,13 +71,6 @@ final class RecordingSession {
     private var silence: SilenceAlarm
     private var lastPublished = CaptureStatus.allHealthy
 
-    private static let folderFormat: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy.MM.dd-HHmm"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
     /// Create the session folder under `root` (yyyy.MM.dd-HHmm, suffixed on
     /// collision) without starting capture yet. Recorders, policy, and the
     /// time source are injectable so orchestration tests can run with fakes,
@@ -88,15 +81,7 @@ final class RecordingSession {
         policy: CapturePolicy = .production,
         nowMs: (() -> Int)? = nil
     ) throws {
-        let base = Self.folderFormat.string(from: startedAt)
-        var candidate = root.appendingPathComponent(base, isDirectory: true)
-        var n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = root.appendingPathComponent("\(base)-\(n)", isDirectory: true)
-            n += 1
-        }
-        try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: true)
-        dir = candidate
+        dir = try Self.makeFolder(in: root, at: startedAt)
 
         self.policy = policy
         self.silence = SilenceAlarm(policy: policy)
@@ -105,6 +90,22 @@ final class RecordingSession {
         self.tracks = (recorders ?? [SystemAudioRecorder(), MicRecorder()]).map(TrackState.init)
         let clock = self.clock
         self.nowMs = nowMs ?? { clock.nowMs() }
+    }
+
+    /// A new session folder named after the date, suffixed on collision.
+    nonisolated static func makeFolder(in root: URL, at date: Date) throws -> URL {
+        let format = DateFormatter()
+        format.dateFormat = "yyyy.MM.dd-HHmm"
+        format.locale = Locale(identifier: "en_US_POSIX")
+        let base = format.string(from: date)
+        var candidate = root.appendingPathComponent(base, isDirectory: true)
+        var n = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = root.appendingPathComponent("\(base)-\(n)", isDirectory: true)
+            n += 1
+        }
+        try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: true)
+        return candidate
     }
 
     /// Start all tracks with the all-or-nothing rule: a startup failure tears

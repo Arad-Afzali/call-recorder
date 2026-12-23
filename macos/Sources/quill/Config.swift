@@ -4,7 +4,7 @@ import Foundation
 ///
 ///     {
 ///       "recordings_dir": "~/Recordings",
-///       "transcription": { "enabled": true, "engine": "whisper", "words": ["Kubernetes"] },
+///       "transcription": { "enabled": true, "engine": "whisper", "language": "en", "words": ["Kubernetes"] },
 ///       "mic_voice_processing": true,
 ///       "on_stop": "my-hook"
 ///     }
@@ -46,6 +46,16 @@ enum Config {
     /// Names and terms given to Whisper so that it spells them right.
     static func transcriptionWords() -> [String] {
         transcription()?["words"] as? [String] ?? []
+    }
+
+    /// Whisper language code, or nil to detect the language.
+    static func transcriptionLanguage() -> String? {
+        transcription()?["language"] as? String
+    }
+
+    /// Everything the Settings window shows.
+    static func settings() -> UserSettings {
+        UserSettings(json: load() ?? [:])
     }
 
     private static func transcription() -> [String: Any]? {

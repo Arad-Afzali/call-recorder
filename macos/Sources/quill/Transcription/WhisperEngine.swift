@@ -22,6 +22,8 @@ struct WhisperEngine: TranscriptionEngine {
     let model = "mlx-community/whisper-large-v3-turbo"
     /// Names and terms Whisper would otherwise misspell.
     let words: [String]
+    /// Language code, or nil to detect it.
+    var language: String?
 
     func prepare() async throws {
         guard Self.python() != nil else { throw EngineError.notInstalled }
@@ -44,6 +46,7 @@ struct WhisperEngine: TranscriptionEngine {
         let job = Job(
             model: model,
             prompt: words.isEmpty ? nil : words.joined(separator: ", ") + ".",
+            language: language,
             regions: regions.map { [$0.start, $0.end] }
         )
         try JSONEncoder().encode(job).write(to: work.appendingPathComponent("job.json"))
@@ -75,6 +78,7 @@ struct WhisperEngine: TranscriptionEngine {
     private struct Job: Encodable {
         let model: String
         let prompt: String?
+        let language: String?
         let regions: [[Double]]
     }
 
@@ -121,7 +125,7 @@ struct WhisperEngine: TranscriptionEngine {
 
         rate = 16000
         audio = np.fromfile(os.path.join(work, "audio.f32"), dtype=np.float32)
-        language = None
+        language = job.get("language")
         out = []
         for start, end in job["regions"]:
             # Pieces of at most 28 s, cut at the quietest moment near the end.

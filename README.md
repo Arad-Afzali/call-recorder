@@ -2,7 +2,7 @@
 
 # Call Recorder
 
-A small macOS menu bar app that records an online call and writes it down. Your microphone and the sound of the call are saved as two separate tracks, so the transcript shows who said what: `me` or `them`. The recording and the transcription both run on your Mac.
+A small macOS app that records an online call and writes it down. Your microphone and the sound of the call are saved as two separate tracks, so the transcript shows who said what: `me` or `them`. The recording and the transcription both run on your Mac.
 
 It is a fork of [quill](https://github.com/humanitas-labs/quill) by Humanitas Labs, which does the difficult part: capturing the sound of the call. The command line tool is still called `quill`.
 
@@ -13,9 +13,10 @@ This is an early version. The transcription was tested on recordings, but the ap
 - Whisper large-v3-turbo does the transcription by default. Quill's own model, Parakeet, only knows English and is still available in the settings.
 - Whisper only gets the parts where somebody is speaking, because it tends to invent words in silence.
 - You can give it a list of names and technical terms, so it has a better chance to spell them right.
-- The menu shows a sound level for each side. If one side goes silent when it should not, the icon turns orange, you get a notification, and the time is written in the transcript.
-- `quill transcribe` turns any audio file into text, for example a phone recording of a meeting.
-- It is installed as a normal app, and does not start at login.
+- It is a normal app with a window, not a menu bar icon. The window has the record button, your recordings and their text. It does not start at login.
+- While you record, the window shows a sound level for each side. If one side goes silent when it should not, you get a warning and a notification, and the time is written in the transcript.
+- It also turns any audio file into text, for example a phone recording of a meeting.
+- The settings have their own window.
 
 ## Install
 
@@ -39,40 +40,46 @@ ln -s "/Applications/Call Recorder.app/Contents/MacOS/quill" ~/.local/bin/quill
 
 ## Record a call
 
-1. Open Call Recorder. A feather appears in the menu bar.
-2. Click it and choose **Start recording**. The first time, macOS asks for the microphone and for system audio.
-3. Check that both level bars move when each side talks.
-4. Choose **Stop recording** at the end. The transcription starts by itself, and a notification tells you when it is ready.
+1. Open Call Recorder and click **Start Recording**. The first time, macOS asks for the microphone and for system audio.
+2. Check that both level bars, *Me* and *Them*, move when each side talks. You can close the window during the call: the Dock icon shows `REC` while it records, and `!` if something is wrong.
+3. Click **Stop Recording** at the end. The transcription starts by itself, and a notification tells you when it is ready.
 
-The transcript is `~/Recordings/<date-time>/transcript.md`, next to the audio.
+The text appears in the window, where you can copy it. It is also saved as `~/Recordings/<date-time>/transcript.md`, next to the audio.
 
-Use headphones if you can. Without them, your microphone also hears the other side, and their words may appear twice. The app records everything the Mac plays, so turn on Do Not Disturb.
+Use headphones if you can. Without them, your microphone also hears the other side, and their words may appear twice. If you have to use the speakers, turn that option on in the settings. The app records everything the Mac plays, so turn on Do Not Disturb.
 
 Ask the other people before you record them. In many places the law requires it.
 
 ## Transcribe a file
 
+Drop the audio file on the window, or choose **File > Transcribe a File**. The app keeps a copy with your other recordings. The text has no speaker names.
+
+From the terminal:
+
 ```sh
 quill transcribe meeting.m4a
 ```
 
-The text is saved as `meeting.md` in the same folder, without speaker names.
+This saves the text as `meeting.md` in the same folder.
 
 ## Settings
 
-The settings are optional and live in `~/.config/quill/config.json`:
+Open them with **Call Recorder > Settings**: the engine, the language, your names and terms, headphones or speakers, and where recordings are saved.
+
+They are stored in `~/.config/quill/config.json`, which you can also edit by hand:
 
 ```json
 {
   "recordings_dir": "~/Recordings",
   "transcription": {
     "engine": "whisper",
+    "language": "en",
     "words": ["Kubernetes", "Grafana"]
   }
 }
 ```
 
-The [macOS documentation](macos/README.md) has the other settings, the files of a recording and troubleshooting.
+The [macOS documentation](macos/README.md) has the other keys, the files of a recording and troubleshooting.
 
 ## Windows and Linux
 

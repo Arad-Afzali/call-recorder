@@ -60,9 +60,10 @@ final class SilenceAlarmTests: XCTestCase {
     }
 
     @MainActor
-    func testLevelBar() {
-        XCTAssertEqual(MenuBarController.bar(0), "▯▯▯▯▯▯▯▯")
-        XCTAssertEqual(MenuBarController.bar(1), "▮▮▮▮▮▮▮▮")
-        XCTAssertEqual(MenuBarController.bar(0.06), "▮▮▮▮▯▯▯▯")
+    func testMeter() {
+        XCTAssertEqual(AppModel.meter(0), 0)
+        XCTAssertEqual(AppModel.meter(0.001), 0)
+        XCTAssertEqual(AppModel.meter(1), 1)
+        XCTAssertEqual(AppModel.meter(0.0631), 0.5, accuracy: 0.01)
     }
 }

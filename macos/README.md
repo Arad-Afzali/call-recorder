@@ -24,13 +24,11 @@ transcription speed.
 
 1. **Open Call Recorder.** Started as `quill` in a terminal, macOS gives the
    permissions to the terminal instead, and the call's side can be silent.
-2. **Click the feather in the menu bar → Start recording.** First use prompts
-   for microphone and System Audio Recording permissions. While recording, the
-   icon turns red with a running elapsed counter, and macOS shows the purple
-   recording indicator.
-3. **Click → Stop recording** when the meeting ends. Transcription starts
-   automatically (the menu shows progress); a notification fires when the
-   transcript is ready.
+2. **Start Recording** (⌘R). First use prompts for microphone and System Audio
+   Recording permissions. The window shows the time and both levels, the Dock
+   icon shows `REC`, and macOS shows the purple recording indicator.
+3. **Stop Recording** when the meeting ends. Transcription starts
+   automatically; a notification fires when the text is ready.
 
 Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 
@@ -61,20 +59,19 @@ already-recorded segment is never modified.
 
 What you see while recording:
 
-- feather red, `● recording · 28:11` — both tracks healthy;
-- feather orange, `◐ recovering microphone · 28:11` — a track stalled and is
-  being restarted (up to three attempts);
-- feather orange, `⚠ microphone capture lost · 28:14` — recovery failed; you
-  get one notification, and the session will be marked incomplete;
-- feather orange, `⚠ no sound from the call`: the track is running, but it has
+- no warning, `REC` on the Dock icon: both tracks are healthy;
+- `Restarting the microphone`: a track stalled and is being restarted (up to
+  three attempts);
+- `The microphone was lost`: recovery failed; you get one notification, and
+  the session will be marked incomplete;
+- `No sound from the call`: the track is running, but it has
   been completely silent for 45 seconds while you were talking. For the
   microphone it takes 15 seconds. You get one notification, and the times are
   written in `meta.json` and at the top of the transcript.
 
-The menu also shows a level bar for each side.
+With any warning, the Dock icon shows `!`.
 
-At stop you get a notification if the session was anything other than
-`complete`, and the transcript header carries the same status. Transcription
+At stop you get a notification if the session is `incomplete`, and the transcript header carries the same status. Transcription
 still runs — every segment that has audio is transcribed and merged on the
 session clock, with the gap left visible in the timestamps.
 
@@ -108,12 +105,13 @@ on next launch (the filesystem is the queue: a session with `meta.json` but no
 
 ## Config
 
-Optional, at `~/.config/quill/config.json`:
+The Settings window writes to `~/.config/quill/config.json`. It keeps keys it
+does not show, such as `on_stop`:
 
 ```json
 {
   "recordings_dir": "~/Recordings",
-  "transcription": { "enabled": true, "engine": "whisper", "words": ["Kubernetes"] },
+  "transcription": { "enabled": true, "engine": "whisper", "language": "en", "words": ["Kubernetes"] },
   "on_stop": "my-hook"
 }
 ```
@@ -122,6 +120,8 @@ Optional, at `~/.config/quill/config.json`:
   config > `~/Recordings`.
 - `transcription.enabled` — set `false` to just record.
 - `transcription.engine`: `whisper` or `parakeet`.
+- `transcription.language`: a Whisper language code. Without it, the language
+  is detected.
 - `transcription.words`: names and terms for Whisper to spell right.
 - `mic_voice_processing` — Apple's echo cancellation on the mic (default off).
   Set `true` when recording meetings through the speakers, so playback doesn't
@@ -137,12 +137,10 @@ Optional, at `~/.config/quill/config.json`:
 ## CLI
 
 ```sh
-quill                        # run the menu-bar daemon (^C to quit)
+quill                        # open the app (^C to quit)
 quill run --out <dir>        # custom recordings root (default ~/Recordings)
 quill transcribe <path>      # an audio file, or a session folder again
 quill doctor                 # check permissions, recordings folder, models
-quill install --launch-at-login
-quill install --uninstall
 ```
 
 ## Stack
@@ -153,7 +151,7 @@ quill install --uninstall
 - **AVAudioEngine** — mic capture
 - **AVAudioFile** — streaming AAC encode into CAF
 - **mlx-whisper** or **FluidAudio / Parakeet** — on-device transcription
-- **NSStatusItem** — the whole UI
+- **SwiftUI**: the main window and the Settings window
 
 ## Gotchas
 

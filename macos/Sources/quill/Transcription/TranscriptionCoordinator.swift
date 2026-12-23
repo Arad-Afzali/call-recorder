@@ -26,12 +26,13 @@ actor TranscriptionCoordinator {
 
     /// Queue a finished session. With transcription disabled in config, the
     /// on_stop hook still fires — it just gets an untranscribed folder.
-    func enqueue(_ sessionDir: URL) {
-        guard Config.transcriptionEnabled() else {
+    /// `evenIfDisabled` is for a transcript the user asked for by hand.
+    func enqueue(_ sessionDir: URL, evenIfDisabled: Bool = false) {
+        guard evenIfDisabled || Config.transcriptionEnabled() else {
             runHook(for: sessionDir)
             return
         }
-        queue.append(sessionDir)
+        if !queue.contains(sessionDir) { queue.append(sessionDir) }
         drainIfIdle()
     }
 
@@ -81,13 +82,13 @@ actor TranscriptionCoordinator {
             publish(.transcribing(session: dir.lastPathComponent, queued: queue.count))
             do {
                 try await transcribe(dir)
-                notifyUser(title: "Call Recorder: transcript ready", body: dir.lastPathComponent)
+                notifyUser(title: "The text is ready", body: dir.lastPathComponent)
                 runHook(for: dir)
             } catch {
                 log(dir, "transcription failed: \(error)")
                 lastFailure = dir.lastPathComponent
                 notifyUser(
-                    title: "Call Recorder: transcription failed",
+                    title: "The transcription failed",
                     body: "\(dir.lastPathComponent) — see transcribe.log"
                 )
             }
@@ -157,7 +158,7 @@ actor TranscriptionCoordinator {
 
     static func configuredEngine() throws -> TranscriptionEngine {
         switch Config.transcriptionEngine() {
-        case "whisper": return WhisperEngine(words: Config.transcriptionWords())
+        case "whisper": return WhisperEngine(words: Config.transcriptionWords(), language: Config.transcriptionLanguage())
         case "parakeet": return ParakeetEngine()
         case let name: throw EngineError.unknown(name)
         }
@@ -257,7 +258,27 @@ struct Transcript: Codable {
         return lines.joined(separator: "\n")
     }
 
-    private static func clock(_ ms: Int) -> String {
+    /// The finished transcript of a session folder, if there is one.
+    static func read(from dir: URL) -> Transcript? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("transcript.json")) else { return nil }
+        return try? JSONDecoder().decode(Transcript.self, from: data)
+    }
+
+    /// Plain text for the clipboard.
+    func plain() -> String {
+        segments.map { segment in
+            let speaker = segment.speaker.isEmpty ? "" : " \(Self.name(segment.speaker)):"
+            return "[\(Self.clock(segment.start_ms))]\(speaker) \(segment.text)"
+        }
+        .joined(separator: "\n")
+    }
+
+    /// Speaker label as shown to the user: "Me", "Them".
+    static func name(_ speaker: String) -> String {
+        speaker.prefix(1).uppercased() + speaker.dropFirst()
+    }
+
+    static func clock(_ ms: Int) -> String {
         let total = ms / 1000
         let h = total / 3600
         let m = (total % 3600) / 60

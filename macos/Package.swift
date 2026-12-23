@@ -19,7 +19,7 @@ let package = Package(
             linkerSettings: [
                 // Embed Info.plist into the binary so TCC can attribute the
                 // system-audio-capture permission to quill itself when it
-                // runs as a LaunchAgent (no .app bundle to carry a plist).
+                // runs outside the app bundle.
                 .unsafeFlags([
                     "-Xlinker", "-sectcreate",
                     "-Xlinker", "__TEXT",

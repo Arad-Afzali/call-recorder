@@ -1,16 +1,32 @@
 import Foundation
+import UserNotifications
 
-/// Best-effort user-visible notification. osascript keeps us free of
-/// UserNotifications entitlement requirements (which need an app bundle).
+/// Best-effort user-visible notification.
 func notifyUser(title: String, body: String) {
-    func quoted(_ s: String) -> String {
-        "\""
-            + s.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    guard Notifier.available else { return }
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    UNUserNotificationCenter.current().add(
+        UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+}
+
+/// Asks for permission once and shows notifications while the app is in front.
+final class Notifier: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    static let shared = Notifier()
+    /// The notification center only works from an app bundle.
+    static let available = Bundle.main.bundleURL.pathExtension == "app"
+
+    func prepare() {
+        guard Self.available else { return }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
-    let script = "display notification \(quoted(body)) with title \(quoted(title))"
-    let task = Process()
-    task.launchPath = "/usr/bin/osascript"
-    task.arguments = ["-e", script]
-    try? task.run()
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
+    }
 }

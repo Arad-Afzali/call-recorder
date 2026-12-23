@@ -15,7 +15,7 @@ if [ ! -x "$binary" ]; then
     exit 1
 fi
 if pgrep -f "$app/Contents/MacOS/quill" >/dev/null; then
-    printf 'Call Recorder is running; quit it from the menu bar first\n' >&2
+    printf 'Call Recorder is running; quit it first\n' >&2
     exit 1
 fi
 
