@@ -31,7 +31,9 @@ struct WhisperEngine: TranscriptionEngine {
 
     func release() async {}
 
-    func transcribe(_ samples: [Float]) async throws -> [TranscriptSegment] {
+    func transcribe(
+        _ samples: [Float], progress: @escaping @Sendable (Int, Int) -> Void
+    ) async throws -> [TranscriptSegment] {
         guard let python = Self.python() else { throw EngineError.notInstalled }
         let regions = SpeechRegions.find(in: samples)
         guard !regions.isEmpty else { return [] }
@@ -41,13 +43,13 @@ struct WhisperEngine: TranscriptionEngine {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
-        try samples.withUnsafeBytes { Data($0) }.write(to: work.appendingPathComponent("audio.f32"))
+        try SpeechRegions.muted(samples, outside: regions).withUnsafeBytes { Data($0) }.write(to: work.appendingPathComponent("audio.f32"))
         let job = Job(
             model: model,
             prompt: words.isEmpty ? nil : words.joined(separator: ", ") + ".",
             words: words,
             language: language,
-            regions: regions.map { [$0.start, $0.end] }
+            regions: SpeechRegions.joined(regions, limit: 28).map { [$0.start, $0.end] }
         )
         try JSONEncoder().encode(job).write(to: work.appendingPathComponent("job.json"))
         try Data(Self.script.utf8).write(to: work.appendingPathComponent("run.py"))
@@ -61,8 +63,16 @@ struct WhisperEngine: TranscriptionEngine {
         let logURL = work.appendingPathComponent("log.txt")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let log = try FileHandle(forWritingTo: logURL)
-        task.standardOutput = log
         task.standardError = log
+        // The script prints "done total" after each piece.
+        let output = Pipe()
+        task.standardOutput = output
+        output.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil }
+            if let (done, total) = Self.progress(in: String(decoding: data, as: UTF8.self)) { progress(done, total) }
+        }
+        defer { output.fileHandleForReading.readabilityHandler = nil }
         let status: Int32 = try await withCheckedThrowingContinuation { done in
             task.terminationHandler = { done.resume(returning: $0.terminationStatus) }
             do { try task.run() } catch { done.resume(throwing: error) }
@@ -71,9 +81,18 @@ struct WhisperEngine: TranscriptionEngine {
         guard status == 0 else {
             throw EngineError.failed(status, (try? String(contentsOf: logURL, encoding: .utf8)) ?? "")
         }
-        let output = try Data(contentsOf: work.appendingPathComponent("out.json"))
-        return try JSONDecoder().decode([Span].self, from: output)
+        let result = try Data(contentsOf: work.appendingPathComponent("out.json"))
+        return try JSONDecoder().decode([Span].self, from: result)
             .map { TranscriptSegment(start: $0.start, end: $0.end, text: $0.text) }
+    }
+
+    /// The last "done total" line in what the script printed.
+    static func progress(in text: String) -> (done: Int, total: Int)? {
+        for line in text.split(separator: "\n").reversed() {
+            let numbers = line.split(separator: " ").map { Int($0) }
+            if numbers.count == 2, let done = numbers[0], let total = numbers[1], total > 0 { return (done, total) }
+        }
+        return nil
     }
 
     // MARK: -
@@ -110,17 +129,26 @@ struct WhisperEngine: TranscriptionEngine {
         return nil
     }
 
-    /// One call per region, because Whisper applies the prompt only to the
+    /// One call per piece, because Whisper applies the prompt only to the
     /// first 30 seconds of a call.
     private static let script = """
         import json, os, re, shutil, sys, threading, time
 
         # If the app quits or crashes, stop too and take the audio copy along.
+        def give_up():
+            shutil.rmtree(sys.argv[1], ignore_errors=True)
+            os._exit(1)
+
         def follow_app(app):
             while os.getppid() == app:
                 time.sleep(1)
-            shutil.rmtree(sys.argv[1], ignore_errors=True)
-            os._exit(1)
+            give_up()
+
+        def report(done, total):
+            try:
+                print(done, total, flush=True)
+            except OSError:
+                give_up()  # nobody reads it any more: the app is gone
 
         threading.Thread(target=follow_app, args=(int(sys.argv[2]),), daemon=True).start()
         import numpy as np
@@ -142,10 +170,13 @@ struct WhisperEngine: TranscriptionEngine {
         prompt = job.get("prompt")
         listed = set(re.findall(r"\\w+", " ".join(job["words"]).lower()))
 
+        # One retry when Whisper is unsure. Its usual five take up to ten seconds
+        # a piece, and on noise they only give other nonsense.
         def run(piece, prompt):
             return mlx_whisper.transcribe(
                 piece, path_or_hf_repo=model, initial_prompt=prompt,
                 condition_on_previous_text=False, language=language, verbose=None,
+                temperature=(0.0, 0.4),
             )["segments"]
 
         def loops(s):
@@ -157,10 +188,9 @@ struct WhisperEngine: TranscriptionEngine {
             from_list = sum(w in listed for w in said)
             return any(loops(s) for s in segments) or (from_list >= 3 and from_list > 0.3 * len(said))
 
-        out, tried, failed = [], 0, 0
+        # Pieces of at most 28 s, cut at the quietest moment near the end.
+        pieces = []
         for start, end in job["regions"]:
-            # Pieces of at most 28 s, cut at the quietest moment near the end.
-            pieces = []
             a, stop = int(start * rate), int(end * rate)
             while stop - a > 28 * rate:
                 lo, hi = a + 20 * rate, a + 28 * rate
@@ -169,30 +199,33 @@ struct WhisperEngine: TranscriptionEngine {
                 pieces.append((a, b))
                 a = b
             pieces.append((a, stop))
-            for a, b in pieces:
-                # One bad piece must not cost the rest of the call.
-                tried += 1
-                try:
-                    segments = run(audio[a:b], prompt)
-                    if prompt and suspicious(segments):
-                        segments = run(audio[a:b], None)
-                    # In a snippet of a click or a breath it guesses "Thank you",
-                    # and its own confidence is very low.
-                    short = b - a < 3 * rate
-                    segments = [s for s in segments if not loops(s) and not (short and s["avg_logprob"] < -0.9)]
-                except Exception as error:
-                    print("piece at", a / rate, "failed:", error, file=sys.stderr)
-                    failed += 1
-                    segments = [{"start": 0, "end": (b - a) / rate, "text": "[This part could not be transcribed.]"}]
-                for s in segments:
-                    text = s["text"].strip()
-                    if text:
-                        out.append({
-                            "start": a / rate + s["start"],
-                            "end": min(b / rate, a / rate + s["end"]),
-                            "text": text,
-                        })
-        if tried and failed == tried:
+
+        out, failed = [], 0
+        report(0, len(pieces))
+        for done, (a, b) in enumerate(pieces, 1):
+            # One bad piece must not cost the rest of the call.
+            try:
+                segments = run(audio[a:b], prompt)
+                if prompt and suspicious(segments):
+                    segments = run(audio[a:b], None)
+                # In a snippet of a click or a breath it guesses "Thank you",
+                # and its own confidence is very low.
+                short = b - a < 3 * rate
+                segments = [s for s in segments if not loops(s) and not (short and s["avg_logprob"] < -0.9)]
+            except Exception as error:
+                print("piece at", a / rate, "failed:", error, file=sys.stderr)
+                failed += 1
+                segments = [{"start": 0, "end": (b - a) / rate, "text": "[This part could not be transcribed.]"}]
+            for s in segments:
+                text = s["text"].strip()
+                if text:
+                    out.append({
+                        "start": a / rate + s["start"],
+                        "end": min(b / rate, a / rate + s["end"]),
+                        "text": text,
+                    })
+            report(done, len(pieces))
+        if pieces and failed == len(pieces):
             sys.exit(1)
         with open(os.path.join(work, "out.json"), "w") as f:
             json.dump(out, f)

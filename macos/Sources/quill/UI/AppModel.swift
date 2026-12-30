@@ -21,6 +21,7 @@ final class AppModel {
 
     private(set) var recordings: [Recording] = []
     private(set) var transcribing: String?
+    private(set) var progress: TranscriptionCoordinator.Progress?
     private(set) var failed: Set<String> = []
     var selection: String?
     /// Several files waiting for an order, shown in a sheet.
@@ -274,6 +275,11 @@ final class AppModel {
     }
 
     private func show(_ status: TranscriptionCoordinator.Status) {
+        if case .progress(let now) = status {
+            if transcribing != nil { progress = now }
+            return
+        }
+        progress = nil
         switch status {
         case .idle:
             transcribing = nil
@@ -284,6 +290,8 @@ final class AppModel {
         case .failed(let name):
             transcribing = nil
             failed.insert(name)
+        case .progress:
+            break
         }
         updateMenuBar()
         reload()

@@ -137,7 +137,7 @@ private struct RecordingList: View {
     }
 
     private func detail(_ recording: Recording) -> String {
-        if model.transcribing == recording.id { return "Transcribing…" }
+        if model.transcribing == recording.id { return model.progress?.label ?? "Transcribing…" }
         if model.failed.contains(recording.id) { return "Transcription failed" }
         var parts = [clock(recording.seconds)]
         if recording.importedCount > 1 { parts.insert("\(recording.importedCount) files", at: 0) }

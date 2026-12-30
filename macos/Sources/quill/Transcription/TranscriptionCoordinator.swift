@@ -11,7 +11,21 @@ actor TranscriptionCoordinator {
     enum Status: Sendable {
         case idle
         case transcribing(session: String, queued: Int)
+        case progress(Progress)
         case failed(session: String)
+    }
+
+    /// How far the current recording is. Every track starts at piece 0 again.
+    struct Progress: Equatable, Sendable {
+        var track: Int
+        var tracks: Int
+        var done: Int
+        var pieces: Int
+
+        var label: String {
+            let piece = "Piece \(done) of \(pieces)"
+            return tracks > 1 ? "Track \(track) of \(tracks) · \(piece)" : piece
+        }
     }
 
     private var queue: [URL] = []
@@ -131,7 +145,7 @@ actor TranscriptionCoordinator {
         var merged: [Transcript.Segment] = []
         var failure: Error?
         var done = 0
-        for (input, original) in tracks {
+        for (number, (input, original)) in tracks.enumerated() {
             var samples = original
             if input.speaker == TrackKind.mic.speaker, !calls.isEmpty {
                 let call = Self.timeline(calls.map { ($0.input.offsetMs, $0.samples) }, from: input.offsetMs, count: samples.count)
@@ -143,7 +157,11 @@ actor TranscriptionCoordinator {
             }
             log(dir, "transcribing \(input.file) (\(engine.name))")
             do {
-                let segments = try await engine.transcribe(samples)
+                let status = statusHandler
+                let count = tracks.count
+                let segments = try await engine.transcribe(samples) { done, pieces in
+                    status?(.progress(Progress(track: number + 1, tracks: count, done: done, pieces: pieces)))
+                }
                 merged += Transcript.shifted(
                     segments, speaker: input.speaker, offsetMs: input.offsetMs, file: parts ? input.file : nil)
                 if parts, segments.isEmpty { merged.append(.note("No speech found in this file.", for: input)) }

@@ -109,7 +109,7 @@ struct TranscribeFile: ParsableCommand {
         }
         let engine = try TranscriptionCoordinator.configuredEngine()
         try await engine.prepare()
-        let segments = try await engine.transcribe(SpeechRegions.load(url))
+        let segments = try await engine.transcribe(SpeechRegions.load(url)) { _, _ in }
         await engine.release()
         let text = Transcript(
             engine: engine.name, model: engine.model,

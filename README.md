@@ -6,7 +6,7 @@ A small Mac app that records your online calls and writes them down. It saves yo
 
 <p align="center"><img src="docs/screenshot.png" width="760" alt="The Call Recorder window, with a list of recordings and the text of a made-up call"></p>
 
-This is an early version. The transcription was tested on recordings, but the app has not been used on real calls yet, so keep a second recording of anything important.
+This is an early version. The transcription was tested on recordings, but the app has been used on only one real call so far, so keep a second recording of anything important.
 
 ## Features
 

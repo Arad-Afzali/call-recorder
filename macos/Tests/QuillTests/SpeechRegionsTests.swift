@@ -35,6 +35,29 @@ final class SpeechRegionsTests: XCTestCase {
         XCTAssertEqual(SpeechRegions.find(in: []), [])
     }
 
+    func testJoinsNeighboursUpToTheLimit() {
+        let r = [(0.0, 2.0), (5, 7), (20, 27), (29, 31), (100, 140), (141, 142)]
+            .map { SpeechRegions.Region(start: $0.0, end: $0.1) }
+        XCTAssertEqual(
+            SpeechRegions.joined(r, limit: 28).map { [$0.start, $0.end] },
+            [[0, 27], [29, 31], [100, 140], [141, 142]])
+        XCTAssertEqual(SpeechRegions.joined([], limit: 28), [])
+    }
+
+    func testMutesOutsideTheRegions() {
+        let r = [SpeechRegions.Region(start: 1, end: 2), .init(start: 3, end: 9)]
+        let out = SpeechRegions.muted([Float](repeating: 1, count: 4 * 16000), outside: r)
+        XCTAssertEqual(out.count, 4 * 16000)
+        XCTAssertEqual([0, 15999, 16000, 31999, 32000, 47999, 48000, 63999].map { out[$0] }, [0, 0, 1, 1, 0, 0, 1, 1])
+    }
+
+    func testReadsTheLastProgressLine() {
+        XCTAssertEqual(WhisperEngine.progress(in: "0 64\n1 64\n2 64\n")?.done, 2)
+        XCTAssertEqual(WhisperEngine.progress(in: "3 64\nsome other line\n")?.total, 64)
+        XCTAssertNil(WhisperEngine.progress(in: ""))
+        XCTAssertNil(WhisperEngine.progress(in: "0 0\n"))
+    }
+
     func testTalkingWithoutPauseIsStillSpeech() {
         XCTAssertEqual(SpeechRegions.find(in: audio([(30, 0.2)])).count, 1)
     }

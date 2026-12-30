@@ -46,6 +46,33 @@ enum SpeechRegions {
             .map { Region(start: max(0, $0.start - 0.3), end: min(total, $0.end + 0.3)) }
     }
 
+    /// Neighbouring regions put together, as long as the whole stretch fits in
+    /// `limit`. Whisper needs about as long for one second as for thirty, and it
+    /// guesses more on a snippet that stands alone.
+    static func joined(_ regions: [Region], limit: Double) -> [Region] {
+        var out: [Region] = []
+        for region in regions {
+            if let last = out.last, region.end - last.start <= limit {
+                out[out.count - 1].end = region.end
+            } else {
+                out.append(region)
+            }
+        }
+        return out
+    }
+
+    /// The samples with everything outside the regions silent, so a joined
+    /// stretch holds no more sound than its regions did.
+    static func muted(_ samples: [Float], outside regions: [Region]) -> [Float] {
+        var out = [Float](repeating: 0, count: samples.count)
+        for region in regions {
+            let from = max(0, Int(region.start * sampleRate))
+            let to = min(samples.count, Int(region.end * sampleRate))
+            if from < to { out.replaceSubrange(from..<to, with: samples[from..<to]) }
+        }
+        return out
+    }
+
     /// Decode any audio file macOS can read to 16 kHz mono.
     static func load(_ url: URL) throws -> [Float] {
         let file = try AVAudioFile(forReading: url)

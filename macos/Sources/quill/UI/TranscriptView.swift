@@ -29,7 +29,16 @@ struct TranscriptView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if busy {
-                ProgressView("Transcribing…")
+                if let progress = model.progress {
+                    ProgressView(value: Double(progress.done), total: Double(progress.pieces)) {
+                        Text("Transcribing…")
+                    } currentValueLabel: {
+                        Text(progress.label).monospacedDigit()
+                    }
+                    .frame(width: 280)
+                } else {
+                    ProgressView("Transcribing…")
+                }
             } else if model.failed.contains(recording.id) {
                 ContentUnavailableView {
                     Label("Transcription Failed", systemImage: "exclamationmark.triangle")
@@ -53,7 +62,7 @@ struct TranscriptView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(recording.title)
-        .navigationSubtitle(busy ? "Transcribing…" : clock(recording.seconds))
+        .navigationSubtitle(busy ? model.progress?.label ?? "Transcribing…" : clock(recording.seconds))
         .toolbar {
             ToolbarItemGroup {
                 Button("Transcribe Again", systemImage: "arrow.clockwise") { model.transcribe(recording) }

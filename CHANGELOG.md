@@ -2,10 +2,14 @@
 
 Versions up to 0.1.3 are quill's. From 0.2.0 on they are Call Recorder's.
 
-## Unreleased
+## 0.4.0 - 2026-12-30
 
 - Add several voice files at once, put them in order, and get one text or a
   separate text for each.
+- Short bits of speech close together are transcribed as one piece, and an unclear
+  piece is tried again once instead of five times. This is much faster on a call
+  with many short replies, and fewer words are invented.
+- The window shows how far the transcription is.
 
 ## 0.3.0 - 2026-12-23
 

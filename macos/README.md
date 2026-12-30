@@ -116,8 +116,8 @@ On-device and automatic. The default engine is **Whisper large-v3-turbo**
 through [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper),
 which you install once with `uv tool install --python 3.11 mlx-whisper`. The
 model (about 1.6 GB) is downloaded on the first transcription. Only the parts
-where somebody speaks are given to Whisper, in pieces of at most 28 seconds,
-and each piece gets the word list from the settings.
+where somebody speaks are given to Whisper, in pieces of at most 28 seconds. Short ones close together are joined, and each
+piece gets the word list from the settings.
 
 The other engine is **Parakeet TDT 0.6B v2**, quill's original. It is faster,
 but only for English. It runs through

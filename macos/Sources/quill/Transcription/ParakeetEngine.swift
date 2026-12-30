@@ -30,7 +30,9 @@ actor ParakeetEngine: TranscriptionEngine {
         self.manager = manager
     }
 
-    func transcribe(_ samples: [Float]) async throws -> [TranscriptSegment] {
+    func transcribe(
+        _ samples: [Float], progress: @escaping @Sendable (Int, Int) -> Void
+    ) async throws -> [TranscriptSegment] {
         guard let manager else { throw EngineError.notPrepared }
         // Under a third of a second there is nothing to recognize, and the
         // model refuses it.
